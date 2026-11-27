@@ -1,0 +1,26 @@
+@import "tailwindcss";
+
+body {
+  background: #faf8f4;
+  color: #292622;
+  font-family: "Malgun Gothic", system-ui, sans-serif;
+}
+
+main {
+  max-width: 40rem;
+  margin: 12vh auto;
+  padding: 2rem;
+}
+
+h1 {
+  margin-bottom: 1.25rem;
+  font-size: clamp(2rem, 5vw, 3rem);
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+a {
+  color: #85522f;
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}

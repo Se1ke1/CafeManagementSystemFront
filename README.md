@@ -1,0 +1,26 @@
+# 카페 관리 시스템 프론트엔드
+
+고객용 화면과 직원용 화면을 각각 독립적인 Next.js·TypeScript 앱으로 실행합니다. 두 앱은 하나의 Spring Boot 서버를 공유합니다.
+
+| 앱 | 폴더 | 개발 주소 |
+| --- | --- | --- |
+| 고객용 주문 화면 | [userapp](./userapp/) | http://localhost:3000 |
+| 직원용 관리 화면 | [staffapp](./staffapp/) | http://localhost:3001 |
+
+## 시작하기
+
+1. Node.js 24 LTS와 npm을 준비합니다. Volta를 사용하면 각 앱 폴더에서 Node.js 24.17.0을 자동으로 선택합니다. 별도 서버 저장소에서 Spring Boot를 18080번 포트로 실행합니다. 기본 로컬 프로필로 시작하면 RDS 계정 발급 전에도 연동할 수 있습니다.
+2. 이 저장소의 `userapp`과 `staffapp` 폴더에 터미널을 하나씩 열고 각각 실행합니다.
+
+   ```sh
+   npm ci
+   npm run dev
+   ```
+
+3. 브라우저에서 앱을 열고 **백엔드 연결 확인**을 누릅니다. 응답의 `status` 값이 `UP`이면 해당 앱에서 Spring Boot와 DB까지 연결된 상태입니다.
+
+각 앱은 브라우저의 `/api/*` 요청을 Spring Boot의 `/app/*`로 전달합니다. 연결 확인 주소 `/api/health`는 Spring Boot의 `/actuator/health`로 연결됩니다. 백엔드 주소를 바꾸려면 해당 앱의 `.env.example`을 `.env.local`로 복사하고 `BACKEND_URL`을 지정합니다. 개발 서버를 다시 시작하고, 배포용으로는 바뀐 주소로 다시 빌드합니다. RDS 접속 정보는 Spring Boot에서 관리합니다.
+
+## 검사와 빌드
+
+각 앱 폴더에서 `npm run lint`, `npm run build` 순서로 실행합니다. 빌드 결과는 같은 폴더에서 `npm start`로 확인할 수 있습니다.
