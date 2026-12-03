@@ -2,7 +2,7 @@
 @import url("https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&display=swap");
 @import "tailwindcss";
 
-@theme {
+@theme{
   --color-cream: #17201c;
   --color-paper: #1f2b25;
   --color-espresso: #f4eee1;
