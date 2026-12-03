@@ -2,109 +2,115 @@
 
 import { useEffect, useState } from "react";
 import { menuApi } from "@/lib/api";
-import type { MenuDetail, OptionGroup, OptionItem } from "@/lib/menu";
+import type { MenuDetail, OptionGroupDto } from "@/lib/menu";
 import { useKiosk } from "@/lib/store";
-import { useT } from "@/lib/i18n";
+import { useT } from "@/lib/useT";
 
-interface Props {
-  menuId: number;
-  onClose: () => void;
-}
-
-// 메뉴 상세 / 옵션 선택 / 담기 팝업 (CUS-04, CUS-07, CUS-08)
-export function ItemModal({ menuId, onClose }: Props) {
-  const { addLine } = useKiosk();
+// 옵션 선택 팝업 (CUS-06~08). 필수 옵션을 안 고르면 담지 않습니다.
+export function ItemModal({ menuId, onClose }: { menuId: number; onClose: () => void }) {
   const t = useT();
+  const { addToCart } = useKiosk();
   const [detail, setDetail] = useState<MenuDetail | null>(null);
   const [selected, setSelected] = useState<Record<number, number[]>>({});
-  const [quantity, setQuantity] = useState(1);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    let alive = true;
     menuApi
       .detail(menuId)
-      .then((d) => {
-        if (alive) setDetail(d);
-      })
-      .catch((e: Error) => {
-        if (alive) setError(e.message);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [menuId]);
+      .then(setDetail)
+      .catch(() => setError(t.menuLoadFail));
+  }, [menuId, t]);
 
-  function toggle(group: OptionGroup, item: OptionItem) {
+  function toggle(group: OptionGroupDto, itemId: number) {
     setSelected((prev) => {
       const current = prev[group.id] ?? [];
       if (group.multiple) {
-        const next = current.includes(item.id)
-          ? current.filter((id) => id !== item.id)
-          : [...current, item.id];
-        return { ...prev, [group.id]: next };
+        return {
+          ...prev,
+          [group.id]: current.includes(itemId)
+            ? current.filter((id) => id !== itemId)
+            : [...current, itemId],
+        };
       }
-      return { ...prev, [group.id]: current[0] === item.id ? [] : [item.id] };
+      return { ...prev, [group.id]: current.includes(itemId) ? [] : [itemId] };
     });
+  }
+
+  // 고른 옵션 항목들
+  function chosenItems() {
+    if (!detail) return [];
+    const ids = Object.values(selected).flat();
+    return detail.optionGroups.flatMap((g) => g.items).filter((i) => ids.includes(i.id));
   }
 
   function add() {
     if (!detail) return;
-
-    for (const group of detail.optionGroups) {
-      if (group.required && (selected[group.id]?.length ?? 0) === 0) {
-        setError(t.selectRequired(group.name));
-        return;
-      }
-    }
-
-    const chosen = detail.optionGroups.flatMap((g) =>
-      g.items.filter((i) => (selected[g.id] ?? []).includes(i.id)),
+    const missing = detail.optionGroups.some(
+      (g) => g.required && !(selected[g.id]?.length > 0),
     );
-
-    addLine({
+    if (missing) {
+      setError(t.requiredOption);
+      return;
+    }
+    const items = chosenItems();
+    const extra = items.reduce((sum, i) => sum + i.extraPrice, 0);
+    addToCart({
       menuId: detail.id,
       name: detail.name,
-      basePrice: detail.price,
-      options: chosen.map((i) => ({ id: i.id, name: i.name, extraPrice: i.extraPrice })),
-      quantity,
+      optionIds: items.map((i) => i.id),
+      optionText: items.map((i) => i.name).join(", "),
+      unitPrice: detail.price + extra,
     });
     onClose();
   }
 
+  const total = detail ? detail.price + chosenItems().reduce((s, i) => s + i.extraPrice, 0) : 0;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6">
-      <div className="w-full max-w-lg rounded-3xl bg-white p-8 shadow-xl">
-        {!detail && !error && <p>{t.loading}</p>}
-        {error && !detail && <p className="text-red-600">{error}</p>}
-
-        {detail && (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-forest/40 p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-xl rounded-[24px] bg-cream p-6"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {!detail ? (
+          <p className="text-latte">{error ?? t.loading}</p>
+        ) : (
           <>
-            <h2 className="text-2xl font-bold">{detail.name}</h2>
-            {detail.description && <p className="mt-1 text-neutral-500">{detail.description}</p>}
-            <p className="mt-2 text-lg">{t.formatWon(detail.price)}</p>
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="font-display text-2xl">{detail.name}</h2>
+                {detail.description && <p className="text-latte">{detail.description}</p>}
+              </div>
+              <button type="button" onClick={onClose} className="text-latte">
+                {t.close}
+              </button>
+            </div>
 
-            <div className="mt-6 space-y-5">
+            <div className="mt-5 flex max-h-[50vh] flex-col gap-5 overflow-y-auto">
               {detail.optionGroups.map((g) => (
                 <div key={g.id}>
-                  <p className="mb-2 font-semibold">
+                  <p className="mb-2 font-medium">
                     {g.name}
-                    {g.required && <span className="ml-1 text-red-600">*</span>}
-                    <span className="ml-2 text-sm text-neutral-400">
-                      {g.multiple ? t.selectMany : t.selectOne}
-                    </span>
+                    {g.required && <span className="ml-2 text-sm text-clay">{t.required}</span>}
                   </p>
                   <div className="flex flex-wrap gap-2">
-                    {g.items.map((i) => {
-                      const on = (selected[g.id] ?? []).includes(i.id);
+                    {g.items.map((item) => {
+                      const on = (selected[g.id] ?? []).includes(item.id);
                       return (
                         <button
-                          key={i.id}
-                          onClick={() => toggle(g, i)}
-                          className={`rounded-full border px-4 py-2 ${on ? "bg-black text-white" : ""}`}
+                          key={item.id}
+                          type="button"
+                          aria-pressed={on}
+                          onClick={() => toggle(g, item.id)}
+                          className={`rounded-full px-4 py-2 ${
+                            on ? "bg-forest text-cream" : "border border-forest"
+                          }`}
                         >
-                          {i.name}
-                          {i.extraPrice > 0 && ` (+${t.formatWon(i.extraPrice)})`}
+                          {item.name}
+                          {item.extraPrice > 0 && ` (+${t.formatWon(item.extraPrice)})`}
                         </button>
                       );
                     })}
@@ -113,33 +119,15 @@ export function ItemModal({ menuId, onClose }: Props) {
               ))}
             </div>
 
-            <div className="mt-6 flex items-center gap-4">
-              <button onClick={() => setQuantity((q) => Math.max(1, q - 1))} className="h-10 w-10 rounded-full border">
-                -
-              </button>
-              <span className="w-8 text-center text-lg">{quantity}</span>
-              <button
-                onClick={() => setQuantity((q) => Math.min(99, q + 1))}
-                className="h-10 w-10 rounded-full border"
-              >
-                +
-              </button>
-            </div>
+            {error && <p className="mt-3 text-clay">{error}</p>}
 
-            {error && <p className="mt-4 text-red-600">{error}</p>}
-
-            <div className="mt-8 flex gap-3">
-              <button onClick={onClose} className="flex-1 rounded-2xl border py-4 text-lg">
-                {t.close}
-              </button>
-              <button
-                onClick={add}
-                disabled={detail.status === "SOLD_OUT"}
-                className="flex-1 rounded-2xl bg-black py-4 text-lg font-bold text-white disabled:bg-neutral-300"
-              >
-                {detail.status === "SOLD_OUT" ? t.soldOut : t.add}
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={add}
+              className="mt-6 w-full rounded-[14px] bg-forest py-4 text-lg text-cream"
+            >
+              {t.addToCart} · {t.formatWon(total)}
+            </button>
           </>
         )}
       </div>

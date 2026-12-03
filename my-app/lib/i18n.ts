@@ -1,158 +1,103 @@
-"use client";
+import type { Lang } from "./menu";
 
-import { useKiosk, type Lang } from "./store";
-
-export interface Messages {
-  appName: string;
-  chooseOrderType: string;
-  dineIn: string;
-  takeOut: string;
-  cart: string;
-  cartEmpty: string;
-  clear: string;
-  remove: string;
-  estimated: string;
-  orderButton: string;
-  popular: string;
-  loading: string;
-  soldOut: string;
-  add: string;
-  close: string;
-  selectOne: string;
-  selectMany: string;
-  selectRequired: (name: string) => string;
-  formatWon: (n: number) => string;
-  orderSummary: string;
-  total: string;
-  paymentMethod: string;
-  cardPay: string;
-  cashPay: string;
-  mobilePay: string;
-  cancel: string;
-  pay: string;
-  paying: string;
-  calculating: string;
-  goToMenu: string;
-  orderNumber: string;
-  receipt: string;
-  sum: string;
-  approvalCode: string;
-  cancelOrder: string;
-  newOrder: string;
-  confirmCancel: string;
-  cancelFailed: string;
-  orderLoadFail: string;
-  menuLoadFail: string;
-  orderFail: string;
-  status: Record<"RECEIVED" | "PREPARING" | "READY" | "COMPLETED" | "CANCELLED", string>;
-}
-
-const ko: Messages = {
+const ko = {
   appName: "카페 키오스크",
-  chooseOrderType: "주문 방식을 선택해 주세요",
-  dineIn: "매장에서 먹기",
-  takeOut: "포장하기",
-  cart: "장바구니",
-  cartEmpty: "담긴 메뉴가 없습니다.",
-  clear: "비우기",
-  remove: "삭제",
-  estimated: "예상 금액",
-  orderButton: "주문하기",
+  dineIn: "매장에서",
+  takeOut: "포장",
+  chooseOrderType: "주문 방식을 골라 주세요",
+  menuTitle: "뭐 드릴까요",
+  all: "전체",
   popular: "인기 메뉴",
-  loading: "불러오는 중...",
   soldOut: "품절",
-  add: "담기",
-  close: "닫기",
-  selectOne: "하나만 선택",
-  selectMany: "여러 개 선택",
-  selectRequired: (name) => `${name}을(를) 선택해 주세요.`,
-  formatWon: (n) => `${n.toLocaleString("ko-KR")}원`,
-  orderSummary: "주문 내용",
-  total: "총 결제 금액",
-  paymentMethod: "결제 수단",
-  cardPay: "카드",
-  cashPay: "현금",
-  mobilePay: "간편결제",
-  cancel: "취소",
-  pay: "결제하기",
-  paying: "결제 중...",
-  calculating: "계산 중...",
-  goToMenu: "메뉴 보러 가기",
-  orderNumber: "주문번호",
-  receipt: "영수증",
-  sum: "합계",
-  approvalCode: "승인번호",
-  cancelOrder: "주문 취소",
-  newOrder: "새 주문",
-  confirmCancel: "주문을 취소할까요?",
-  cancelFailed: "취소하지 못했습니다.",
-  orderLoadFail: "주문을 불러오지 못했습니다.",
   menuLoadFail: "메뉴를 불러오지 못했습니다.",
-  orderFail: "주문에 실패했습니다.",
-  status: {
-    RECEIVED: "주문이 접수되었습니다.",
-    PREPARING: "음료를 만들고 있습니다.",
-    READY: "제조가 완료되었습니다. 주문번호를 불러 주세요.",
-    COMPLETED: "수령이 완료되었습니다. 감사합니다.",
-    CANCELLED: "주문이 취소되었습니다.",
-  },
-};
+  cart: "주문 요약",
+  cartEmpty: "담은 메뉴가 없어요.",
+  total: "합계",
+  checkout: "결제하기",
+  delete: "삭제",
+  back: "뒤로",
+  cancel: "취소",
+  confirmCancel: "이 주문을 취소할까요?",
+  payTitle: "결제 수단 선택",
+  payCard: "카드",
+  payCash: "현금",
+  payMobile: "간편결제",
+  payNow: "결제하기",
+  paying: "결제하는 중...",
+  orderFail: "주문에 실패했습니다. 다시 시도해 주세요.",
+  orderConfirm: "주문 내용 확인",
+  orderNumber: "주문 번호",
+  receipt: "영수증",
+  statusReceived: "접수",
+  statusPreparing: "제조 중",
+  statusReady: "제조 완료",
+  statusCompleted: "수령 완료",
+  statusCancelled: "취소",
+  readyNotice: "주문하신 메뉴가 준비됐어요. 번호를 불러 주세요.",
+  home: "처음으로",
+  loading: "불러오는 중...",
+  orderLoadFail: "주문을 불러오지 못했습니다.",
+  cancelFail: "주문을 취소하지 못했습니다.",
+  addToCart: "담기",
+  required: "필수",
+  requiredOption: "필수 옵션을 골라 주세요.",
+  close: "닫기",
+} as const;
 
-const en: Messages = {
+export type TextKey = keyof typeof ko;
+
+const en: Record<TextKey, string> = {
   appName: "Cafe Kiosk",
-  chooseOrderType: "Please choose how you'd like to order",
   dineIn: "Dine in",
   takeOut: "Take out",
-  cart: "Cart",
-  cartEmpty: "Your cart is empty.",
-  clear: "Clear",
-  remove: "Remove",
-  estimated: "Estimated total",
-  orderButton: "Order",
-  popular: "Popular picks",
-  loading: "Loading...",
+  chooseOrderType: "Choose how you'd like your order",
+  menuTitle: "What can we get you?",
+  all: "All",
+  popular: "Popular",
   soldOut: "Sold out",
-  add: "Add to cart",
-  close: "Close",
-  selectOne: "Choose one",
-  selectMany: "Choose any",
-  selectRequired: (name) => `Please select ${name}.`,
-  formatWon: (n) => `₩${n.toLocaleString("en-US")}`,
-  orderSummary: "Order summary",
+  menuLoadFail: "Could not load the menu.",
+  cart: "Order summary",
+  cartEmpty: "Your cart is empty.",
   total: "Total",
-  paymentMethod: "Payment method",
-  cardPay: "Card",
-  cashPay: "Cash",
-  mobilePay: "Mobile pay",
+  checkout: "Checkout",
+  delete: "Remove",
+  back: "Back",
   cancel: "Cancel",
-  pay: "Pay",
+  confirmCancel: "Cancel this order?",
+  payTitle: "Choose a payment method",
+  payCard: "Card",
+  payCash: "Cash",
+  payMobile: "Mobile pay",
+  payNow: "Pay",
   paying: "Paying...",
-  calculating: "Calculating...",
-  goToMenu: "Go to menu",
+  orderFail: "Order failed. Please try again.",
+  orderConfirm: "Confirm your order",
   orderNumber: "Order number",
   receipt: "Receipt",
-  sum: "Total",
-  approvalCode: "Approval code",
-  cancelOrder: "Cancel order",
-  newOrder: "New order",
-  confirmCancel: "Cancel this order?",
-  cancelFailed: "Could not cancel the order.",
-  orderLoadFail: "Could not load the order.",
-  menuLoadFail: "Could not load the menu.",
-  orderFail: "Could not place the order.",
-  status: {
-    RECEIVED: "Your order has been received.",
-    PREPARING: "Your drink is being prepared.",
-    READY: "Your order is ready. Please wait for your number to be called.",
-    COMPLETED: "Order picked up. Thank you!",
-    CANCELLED: "This order was cancelled.",
-  },
+  statusReceived: "Received",
+  statusPreparing: "Preparing",
+  statusReady: "Ready",
+  statusCompleted: "Picked up",
+  statusCancelled: "Cancelled",
+  readyNotice: "Your order is ready. Please listen for your number.",
+  home: "Home",
+  loading: "Loading...",
+  orderLoadFail: "Could not load your order.",
+  cancelFail: "Could not cancel the order.",
+  addToCart: "Add to cart",
+  required: "Required",
+  requiredOption: "Please choose the required options.",
+  close: "Close",
 };
 
-const messages: Record<Lang, Messages> = { ko, en };
+const dict: Record<Lang, Record<TextKey, string>> = { ko, en };
 
-// 화면에서 const t = useT(); 로 쓰고, t.cart 처럼 꺼내 씁니다.
-export function useT(): Messages {
-  const { lang } = useKiosk();
-  return messages[lang];
+export function t(lang: Lang, key: TextKey): string {
+  return dict[lang][key];
+}
+
+export function price(lang: Lang, amount: number): string {
+  return lang === "en"
+    ? `₩${amount.toLocaleString("en-US")}`
+    : `${amount.toLocaleString("ko-KR")}원`;
 }

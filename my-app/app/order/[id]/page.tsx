@@ -1,116 +1,128 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
-import { Header } from "@/components/Shell";
+import Link from "next/link";
+import { useParams } from "next/navigation";
 import { orderApi } from "@/lib/api";
-import type { Order, Receipt } from "@/lib/menu";
-import { useT } from "@/lib/i18n";
+import type { Order } from "@/lib/menu";
+import type { TextKey } from "@/lib/i18n";
+import { useT } from "@/lib/useT";
 
+const STATUS_KEY: Record<string, TextKey> = {
+  RECEIVED: "statusReceived",
+  PREPARING: "statusPreparing",
+  READY: "statusReady",
+  COMPLETED: "statusCompleted",
+  CANCELLED: "statusCancelled",
+};
+
+// 주문 완료 화면: 주문 번호, 상태, 영수증, 취소
 export default function OrderPage() {
-  const router = useRouter();
+  const t = useT();
   const params = useParams<{ id: string }>();
   const orderNo = params.id;
-  const t = useT();
   const [order, setOrder] = useState<Order | null>(null);
-  const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
       setOrder(await orderApi.get(orderNo));
       setError(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "");
+    } catch {
+      setError(t.orderLoadFail);
     }
-  }, [orderNo]);
+  }, [orderNo, t]);
 
+  // 5초마다 상태를 다시 불러옴
   useEffect(() => {
     load();
-    orderApi
-      .receipt(orderNo)
-      .then(setReceipt)
-      .catch(() => setReceipt(null));
-  }, [orderNo, load]);
-
-  // CUS-20: 상태가 바뀌면 서버가 알려 주고, 그때마다 다시 불러옵니다.
-  useEffect(() => {
-    const es = new EventSource(orderApi.streamUrl(orderNo));
-    es.addEventListener("update", () => {
-      load();
-    });
-    return () => es.close();
-  }, [orderNo, load]);
+    const timer = setInterval(load, 5000);
+    return () => clearInterval(timer);
+  }, [load]);
 
   async function cancel() {
+    if (!order) return;
     if (!window.confirm(t.confirmCancel)) return;
+    setBusy(true);
     try {
       await orderApi.cancel(orderNo);
       await load();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : t.cancelFailed);
+    } catch {
+      setError(t.cancelFail);
+    } finally {
+      setBusy(false);
     }
   }
 
-  return (
-    <div className="flex min-h-screen flex-col">
-      <Header />
-      <main className="mx-auto w-full max-w-2xl flex-1 space-y-6 p-8">
-        {error && <p className="text-red-600">{error}</p>}
-        {!order && !error && <p>{t.loading}</p>}
-
-        {order && (
-          <>
-            <section className="rounded-3xl bg-white p-8 text-center shadow-md">
-              <p className="text-neutral-500">{t.orderNumber}</p>
-              <p className="mt-2 text-5xl font-bold">{order.orderNo}</p>
-              <p className="mt-6 text-xl">{t.status[order.status]}</p>
-            </section>
-
-            {order.status !== "CANCELLED" && receipt && (
-              <section className="rounded-3xl bg-white p-6 shadow-md">
-                <h2 className="mb-4 text-xl font-bold">{t.receipt}</h2>
-                <ul className="space-y-2">
-                  {receipt.items.map((i, idx) => (
-                    <li key={idx} className="flex justify-between">
-                      <span>
-                        {i.menuName} × {i.quantity}
-                        {i.optionSummary && (
-                          <span className="ml-2 text-sm text-neutral-500">{i.optionSummary}</span>
-                        )}
-                      </span>
-                      <span>{t.formatWon(i.lineAmount)}</span>
-                    </li>
-                  ))}
-                </ul>
-                <div className="mt-4 flex justify-between border-t pt-4 font-bold">
-                  <span>{t.sum}</span>
-                  <span>{t.formatWon(receipt.totalAmount)}</span>
-                </div>
-                {receipt.approvalCode && (
-                  <p className="mt-2 text-sm text-neutral-400">
-                    {t.approvalCode} {receipt.approvalCode}
-                  </p>
-                )}
-              </section>
-            )}
-
-            <div className="flex gap-3">
-              {order.status === "RECEIVED" && (
-                <button onClick={cancel} className="flex-1 rounded-2xl border py-4 text-lg">
-                  {t.cancelOrder}
-                </button>
-              )}
-              <button
-                onClick={() => router.push("/order-type")}
-                className="flex-1 rounded-2xl bg-black py-4 text-lg font-bold text-white"
-              >
-                {t.newOrder}
-              </button>
-            </div>
-          </>
+  if (!order) {
+    return (
+      <main className="grid min-h-screen place-items-center p-8">
+        {error ? (
+          <div className="text-center">
+            <p className="text-clay">{error}</p>
+            <Link href="/" className="mt-4 inline-block underline">
+              {t.home}
+            </Link>
+          </div>
+        ) : (
+          <p className="text-latte">{t.loading}</p>
         )}
       </main>
-    </div>
+    );
+  }
+
+  return (
+    <main className="mx-auto grid min-h-screen max-w-4xl grid-cols-2 gap-8 p-8">
+      <section className="flex flex-col items-center justify-center gap-6 rounded-[20px] bg-cream p-6 text-center">
+        {order.status === "READY" && (
+          <p className="rounded-full bg-sage px-4 py-2 font-medium">{t.readyNotice}</p>
+        )}
+        <p className="text-latte">{t.orderNumber}</p>
+        <p className="font-display text-6xl">{order.orderNo}</p>
+        <p className="text-xl font-medium">
+          {t[STATUS_KEY[order.status] ?? "statusReceived"]}
+        </p>
+
+        <div className="mt-auto flex w-full flex-col gap-3">
+          {order.status === "RECEIVED" && (
+            <button
+              type="button"
+              onClick={cancel}
+              disabled={busy}
+              className="rounded-[14px] border border-clay py-3 font-medium text-clay disabled:opacity-40"
+            >
+              {t.cancel}
+            </button>
+          )}
+          <Link href="/" className="rounded-[14px] bg-forest py-3 font-medium text-cream">
+            {t.home}
+          </Link>
+        </div>
+      </section>
+
+      <section className="flex flex-col gap-4 rounded-[20px] bg-cream p-6">
+        <h2 className="font-display text-2xl">{t.receipt}</h2>
+        <ul className="flex flex-1 flex-col gap-3 border-t border-sand pt-4">
+          {order.items.map((item, i) => (
+            <li key={i} className="flex justify-between gap-4">
+              <div>
+                <p className="font-medium">
+                  {item.menuName} × {item.quantity}
+                </p>
+                {item.optionSummary && (
+                  <p className="text-sm text-latte">{item.optionSummary}</p>
+                )}
+              </div>
+              <span className="font-medium">{t.formatWon(item.lineAmount)}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="flex items-center justify-between border-t border-sand pt-4">
+          <span className="text-latte">{t.total}</span>
+          <span className="text-2xl font-medium">{t.formatWon(order.totalAmount)}</span>
+        </div>
+      </section>
+    </main>
   );
 }

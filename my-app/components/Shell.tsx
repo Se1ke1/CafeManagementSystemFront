@@ -1,6 +1,6 @@
 "use client";
 
-import { useT } from "@/lib/i18n";
+import { useT } from "@/lib/useT";
 
 // 공통 머리글
 export function Header() {

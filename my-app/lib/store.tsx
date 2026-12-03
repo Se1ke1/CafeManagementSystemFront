@@ -1,121 +1,95 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
-import type { OrderType } from "./menu";
-
-// 화면 언어 (CUS-01)
-export type Lang = "ko" | "en";
+import { createContext, useCallback, useContext, useMemo, useState } from "react";
+import type { CartItemRequest, Lang } from "./menu";
 
 export interface CartLine {
   key: string;
   menuId: number;
   name: string;
-  basePrice: number;
-  options: { id: number; name: string; extraPrice: number }[];
-  quantity: number;
+  optionIds: number[];
+  optionText: string; // 예: "라지 · 아이스"
+  unitPrice: number; // 옵션 포함 단가 (화면 표시용, 최종 금액은 서버가 다시 계산)
+  qty: number;
 }
 
-interface AddLineInput {
-  menuId: number;
-  name: string;
-  basePrice: number;
-  options: { id: number; name: string; extraPrice: number }[];
-  quantity: number;
-}
-
-interface KioskState {
+interface KioskValue {
   lang: Lang;
   setLang: (lang: Lang) => void;
-  orderType: OrderType | null;
-  setOrderType: (type: OrderType | null) => void;
+  orderType: "DINE_IN" | "TAKE_OUT" | null;
+  setOrderType: (type: "DINE_IN" | "TAKE_OUT") => void;
   lines: CartLine[];
-  addLine: (input: AddLineInput) => void;
-  changeQuantity: (key: string, quantity: number) => void;
+  cartCount: number;
+  cartTotal: number;
+  addToCart: (item: Omit<CartLine, "key" | "qty">) => void;
+  changeQty: (key: string, qty: number) => void;
   removeLine: (key: string) => void;
   clearCart: () => void;
-  count: number;
-  estimatedTotal: number;
+  toRequestItems: () => CartItemRequest[];
 }
 
-const KioskContext = createContext<KioskState | null>(null);
+const KioskContext = createContext<KioskValue | null>(null);
 
-function makeKey(menuId: number, optionIds: number[]) {
-  return `${menuId}|${[...optionIds].sort((a, b) => a - b).join(",")}`;
-}
-
-export function KioskProvider({ children }: { children: ReactNode }) {
+export function KioskProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLang] = useState<Lang>("ko");
-  const [orderType, setOrderType] = useState<OrderType | null>(null);
+  const [orderType, setOrderType] = useState<"DINE_IN" | "TAKE_OUT" | null>(null);
   const [lines, setLines] = useState<CartLine[]>([]);
 
-  const addLine = useCallback((input: AddLineInput) => {
-    const key = makeKey(input.menuId, input.options.map((o) => o.id));
+  const addToCart = useCallback((item: Omit<CartLine, "key" | "qty">) => {
+    const key = `${item.menuId}|${[...item.optionIds].sort().join(",")}`;
     setLines((prev) => {
       const found = prev.find((l) => l.key === key);
-      if (found) {
-        return prev.map((l) =>
-          l.key === key ? { ...l, quantity: Math.min(99, l.quantity + input.quantity) } : l,
-        );
-      }
-      return [
-        ...prev,
-        {
-          key,
-          menuId: input.menuId,
-          name: input.name,
-          basePrice: input.basePrice,
-          options: input.options,
-          quantity: input.quantity,
-        },
-      ];
+      if (found) return prev.map((l) => (l.key === key ? { ...l, qty: l.qty + 1 } : l));
+      return [...prev, { ...item, key, qty: 1 }];
     });
   }, []);
 
-  const changeQuantity = useCallback((key: string, quantity: number) => {
-    setLines((prev) =>
-      quantity <= 0
-        ? prev.filter((l) => l.key !== key)
-        : prev.map((l) => (l.key === key ? { ...l, quantity: Math.min(99, quantity) } : l)),
-    );
+  const changeQty = useCallback((key: string, qty: number) => {
+    if (qty <= 0) {
+      setLines((prev) => prev.filter((l) => l.key !== key));
+      return;
+    }
+    setLines((prev) => prev.map((l) => (l.key === key ? { ...l, qty } : l)));
   }, []);
 
   const removeLine = useCallback((key: string) => {
     setLines((prev) => prev.filter((l) => l.key !== key));
   }, []);
 
-  const clearCart = useCallback(() => {
-    setLines([]);
-    setOrderType(null);
-  }, []);
+  const clearCart = useCallback(() => setLines([]), []);
 
-  const value = useMemo<KioskState>(() => {
-    const count = lines.reduce((sum, l) => sum + l.quantity, 0);
-    const estimatedTotal = lines.reduce((sum, l) => {
-      const extra = l.options.reduce((s, o) => s + o.extraPrice, 0);
-      return sum + (l.basePrice + extra) * l.quantity;
-    }, 0);
-    return {
+  const toRequestItems = useCallback(
+    (): CartItemRequest[] =>
+      lines.map((l) => ({ menuId: l.menuId, quantity: l.qty, optionItemIds: l.optionIds })),
+    [lines],
+  );
+
+  const cartCount = lines.reduce((sum, l) => sum + l.qty, 0);
+  const cartTotal = lines.reduce((sum, l) => sum + l.unitPrice * l.qty, 0);
+
+  const value = useMemo<KioskValue>(
+    () => ({
       lang,
       setLang,
       orderType,
       setOrderType,
       lines,
-      addLine,
-      changeQuantity,
+      cartCount,
+      cartTotal,
+      addToCart,
+      changeQty,
       removeLine,
       clearCart,
-      count,
-      estimatedTotal,
-    };
-  }, [lang, orderType, lines, addLine, changeQuantity, removeLine, clearCart]);
+      toRequestItems,
+    }),
+    [lang, orderType, lines, cartCount, cartTotal, addToCart, changeQty, removeLine, clearCart, toRequestItems],
+  );
 
   return <KioskContext.Provider value={value}>{children}</KioskContext.Provider>;
 }
 
-export function useKiosk() {
+export function useKiosk(): KioskValue {
   const ctx = useContext(KioskContext);
-  if (!ctx) {
-    throw new Error("useKiosk은 KioskProvider 안에서만 쓸 수 있습니다.");
-  }
+  if (!ctx) throw new Error("useKiosk는 KioskProvider 안에서만 쓸 수 있습니다.");
   return ctx;
 }

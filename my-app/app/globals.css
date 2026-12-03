@@ -1,12 +1,22 @@
+@import url("https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Noto+Sans+KR:wght@400;500&display=swap");
 @import "tailwindcss";
 
-html,
-body {
-  min-height: 100%;
-  background: #f5f5f4;
-  color: #292524;
+@theme {
+  --color-oat: #efe6d6;
+  --color-cream: #f7f1e5;
+  --color-forest: #2f3b2c;
+  --color-latte: #6b5d45;
+  --color-sand: #d8cdbb;
+  --color-clay: #a0543c;
+  --color-wheat: #c9a77a;
+  --color-sage: #a9b88e;
+  --color-butter: #e3b98c;
+  --font-display: "Gowun Dodum", sans-serif;
+  --font-body: "Noto Sans KR", sans-serif;
 }
 
-button {
-  cursor: pointer;
+body {
+  background: var(--color-oat);
+  color: var(--color-forest);
+  font-family: var(--font-body);
 }

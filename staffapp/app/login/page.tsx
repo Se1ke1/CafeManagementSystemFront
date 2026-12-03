@@ -1,0 +1,73 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { setToken, staffApi } from "@/lib/api";
+
+// 직원 로그인 화면. 성공하면 주방 보드(/orders)로 이동합니다.
+export default function LoginPage() {
+  const router = useRouter();
+  const [loginId, setLoginId] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await staffApi.login(loginId, password);
+      setToken(res.token);
+      router.replace("/orders");
+    } catch {
+      setError("아이디 또는 비밀번호를 확인해 주세요.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="grid min-h-screen place-items-center bg-[#17201C] p-6 text-[#F4EEE1]">
+      <form onSubmit={submit} className="flex w-full max-w-md flex-col gap-5 rounded-[20px] bg-[#1F2B25] p-8">
+        <div>
+          <h1 className="text-3xl font-bold">직원 로그인</h1>
+          <p className="mt-1 text-[#9FB0A6]">주방 보드를 열려면 로그인해 주세요.</p>
+        </div>
+
+        <label className="flex flex-col gap-2 text-lg">
+          아이디
+          <input
+            value={loginId}
+            onChange={(e) => setLoginId(e.target.value)}
+            autoComplete="username"
+            className="rounded-[12px] bg-[#F4EEE1] px-4 py-4 text-xl text-[#1C2620]"
+          />
+        </label>
+
+        <label className="flex flex-col gap-2 text-lg">
+          비밀번호
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
+            className="rounded-[12px] bg-[#F4EEE1] px-4 py-4 text-xl text-[#1C2620]"
+          />
+        </label>
+
+        {error && (
+          <p className="rounded-[12px] bg-[#D4664F] px-4 py-3 text-lg font-medium text-[#1C1510]">{error}</p>
+        )}
+
+        <button
+          type="submit"
+          disabled={busy || !loginId || !password}
+          className="min-h-[72px] rounded-[14px] bg-[#E9A23B] text-2xl font-bold text-[#1C1510] disabled:opacity-40"
+        >
+          {busy ? "확인 중..." : "로그인"}
+        </button>
+      </form>
+    </main>
+  );
+}

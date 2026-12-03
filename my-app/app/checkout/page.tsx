@@ -1,145 +1,122 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Header } from "@/components/Shell";
 import { orderApi } from "@/lib/api";
-import type { PaymentMethod, QuoteResponse } from "@/lib/menu";
+import type { PaymentMethod } from "@/lib/menu";
 import { useKiosk } from "@/lib/store";
-import { useT } from "@/lib/i18n";
 
+const METHODS: { id: PaymentMethod; label: string }[] = [
+  { id: "CARD", label: "카드" },
+  { id: "CASH", label: "현금" },
+  { id: "MOBILE", label: "간편결제" },
+];
+
+// 주문 확인(CUS-13), 결제 수단(CUS-14), 결제 실행(CUS-15), 주문 취소(CUS-18)
 export default function CheckoutPage() {
   const router = useRouter();
-  const { lines, orderType, clearCart } = useKiosk();
-  const t = useT();
-  const [quote, setQuote] = useState<QuoteResponse | null>(null);
-  const [payment, setPayment] = useState<PaymentMethod>("CARD");
+  const { lines, cartTotal, orderType, toRequestItems, clearCart } = useKiosk();
+  const [method, setMethod] = useState<PaymentMethod | null>(null);
+  const [paying, setPaying] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
 
-  const PAYMENTS: { value: PaymentMethod; label: string }[] = [
-    { value: "CARD", label: t.cardPay },
-    { value: "CASH", label: t.cashPay },
-    { value: "MOBILE", label: t.mobilePay },
-  ];
-
-  const items = lines.map((l) => ({
-    menuId: l.menuId,
-    quantity: l.quantity,
-    optionItemIds: l.options.map((o) => o.id),
-  }));
-  const itemsKey = JSON.stringify(items);
-
-  // 금액은 서버 quote 결과를 기준으로 보여 줍니다.
+  // 담은 메뉴가 없으면 메뉴 화면으로
   useEffect(() => {
-    if (items.length === 0) return;
-    let alive = true;
-    orderApi
-      .quote(items)
-      .then((q) => {
-        if (!alive) return;
-        setQuote(q);
-        setError(null);
-      })
-      .catch((e: Error) => {
-        if (!alive) return;
-        setQuote(null);
-        setError(e.message);
-      });
-    return () => {
-      alive = false;
-    };
-    // items는 itemsKey로 비교합니다.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [itemsKey]);
+    if (lines.length === 0 && !paying) router.replace("/menu");
+  }, [lines.length, paying, router]);
 
-  async function submit() {
-    if (!orderType || items.length === 0) return;
-    setSubmitting(true);
+  async function pay() {
+    if (!method || !orderType) return;
+    setPaying(true);
     setError(null);
     try {
-      const order = await orderApi.create({ orderType, paymentMethod: payment, items });
+      // 금액은 서버가 다시 계산합니다. 화면의 합계는 참고용입니다.
+      const order = await orderApi.create({
+        orderType,
+        items: toRequestItems(),
+        paymentMethod: method,
+      });
       clearCart();
       router.push(`/order/${order.orderNo}`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t.orderFail);
-      setSubmitting(false);
+      setError(e instanceof Error && e.message ? e.message : "주문에 실패했습니다.");
+      setPaying(false);
     }
   }
 
-  function cancelCheckout() {
+  function cancel() {
     clearCart();
-    router.push("/order-type");
-  }
-
-  if (lines.length === 0) {
-    return (
-      <div className="flex min-h-screen flex-col">
-        <Header />
-        <main className="flex flex-1 flex-col items-center justify-center gap-4">
-          <p className="text-xl">{t.cartEmpty}</p>
-          <Link href="/menu" className="rounded-2xl bg-black px-6 py-3 text-white">
-            {t.goToMenu}
-          </Link>
-        </main>
-      </div>
-    );
+    router.push("/menu");
   }
 
   return (
-    <div className="flex min-h-screen flex-col">
-      <Header />
-      <main className="mx-auto w-full max-w-3xl flex-1 space-y-6 p-8">
-        <section className="rounded-3xl bg-white p-6 shadow-md">
-          <h2 className="mb-4 text-2xl font-bold">{t.orderSummary}</h2>
-          <ul className="space-y-3">
-            {(quote?.lines ?? []).map((l) => (
-              <li key={`${l.menuId}-${l.optionSummary}`} className="flex justify-between">
-                <span>
-                  {l.menuName} × {l.quantity}
-                  {l.optionSummary && <span className="ml-2 text-sm text-neutral-500">{l.optionSummary}</span>}
-                </span>
-                <span>{t.formatWon(l.lineAmount)}</span>
-              </li>
-            ))}
-          </ul>
-          <div className="mt-4 flex justify-between border-t pt-4 text-xl font-bold">
-            <span>{t.total}</span>
-            <span>{quote ? t.formatWon(quote.totalAmount) : t.calculating}</span>
-          </div>
-        </section>
+    <div className="mx-auto grid min-h-screen max-w-5xl grid-cols-2 gap-8 p-8">
+      <section className="flex flex-col gap-4 rounded-2xl bg-white p-6 shadow">
+        <h1 className="text-2xl font-bold">주문 내용 확인</h1>
+        <p className="text-neutral-600">
+          주문 방식: {orderType === "TAKE_OUT" ? "포장" : orderType === "DINE_IN" ? "매장" : "선택 안 함"}
+        </p>
 
-        <section className="rounded-3xl bg-white p-6 shadow-md">
-          <h2 className="mb-4 text-2xl font-bold">{t.paymentMethod}</h2>
-          <div className="flex gap-3">
-            {PAYMENTS.map((p) => (
-              <button
-                key={p.value}
-                onClick={() => setPayment(p.value)}
-                className={`flex-1 rounded-2xl border py-4 text-lg ${payment === p.value ? "bg-black text-white" : ""}`}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-        </section>
+        <ul className="flex flex-1 flex-col gap-3 overflow-y-auto border-t pt-4">
+          {lines.map((line) => (
+            <li key={line.key} className="flex justify-between gap-4">
+              <div>
+                <p className="font-semibold">
+                  {line.name} × {line.qty}
+                </p>
+                {line.optionText && <p className="text-sm text-neutral-500">{line.optionText}</p>}
+              </div>
+              <span className="font-semibold">{(line.unitPrice * line.qty).toLocaleString("ko-KR")}원</span>
+            </li>
+          ))}
+        </ul>
 
-        {error && <p className="text-red-600">{error}</p>}
+        <div className="flex items-center justify-between border-t pt-4">
+          <span className="text-neutral-500">합계</span>
+          <span className="text-2xl font-bold">{cartTotal.toLocaleString("ko-KR")}원</span>
+        </div>
+      </section>
 
-        <div className="flex gap-3">s
-          <button onClick={cancelCheckout} className="flex-1 rounded-2xl border py-5 text-lg">
-            {t.cancel}
+      <section className="flex flex-col gap-6">
+        <h2 className="text-2xl font-bold">결제 수단 선택</h2>
+
+        <div className="grid grid-cols-3 gap-3">
+          {METHODS.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              aria-pressed={method === m.id}
+              onClick={() => setMethod(m.id)}
+              className={`rounded-2xl border px-4 py-6 text-lg font-semibold ${
+                method === m.id ? "bg-black text-white" : "bg-white"
+              }`}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+
+        {error && <p className="text-sm text-red-600">{error}</p>}
+
+        <div className="mt-auto flex flex-col gap-3">
+          <button
+            type="button"
+            onClick={pay}
+            disabled={!method || !orderType || paying}
+            className="rounded-xl bg-black py-4 text-lg font-semibold text-white disabled:opacity-40"
+          >
+            {paying ? "결제하는 중..." : "결제하기"}
           </button>
           <button
-            onClick={submit}
-            disabled={!quote || submitting || !orderType}
-            className="flex-1 rounded-2xl bg-black py-5 text-lg font-bold text-white disabled:bg-neutral-300"
+            type="button"
+            onClick={cancel}
+            disabled={paying}
+            className="rounded-xl border py-3 font-semibold text-red-600 disabled:opacity-40"
           >
-            {submitting ? t.paying : t.pay}
+            주문 취소
           </button>
         </div>
-      </main>
+      </section>
     </div>
   );
 }

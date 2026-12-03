@@ -10,7 +10,7 @@ import type {
   StatusResponse,
 } from "./menu";
 
-// 백엔드 주소. 기본은 http://localhost:8080 입니다.
+// 백엔드 주소. .env.local 에 NEXT_PUBLIC_API_URL=http://localhost:8080 으로 바꿀 수 있습니다.
 export const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
 
 export class ApiError extends Error {
@@ -50,6 +50,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
+// 메뉴 (CUS-03 ~ CUS-06)
 export const menuApi = {
   categories: () => request<Category[]>("/api/categories"),
   menus: (categoryId?: number) =>
@@ -59,6 +60,7 @@ export const menuApi = {
   streamUrl: () => `${API_BASE}/api/menus/stream`,
 };
 
+// 주문 (CUS-12 ~ CUS-20)
 export const orderApi = {
   quote: (items: CartItemRequest[]) =>
     request<QuoteResponse>("/api/orders/quote", {
