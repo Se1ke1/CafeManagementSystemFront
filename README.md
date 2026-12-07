@@ -17,9 +17,25 @@
    npm run dev
    ```
 
-3. 브라우저에서 앱을 열고 **백엔드 연결 확인**을 누릅니다. 응답의 `status` 값이 `UP`이면 해당 앱에서 Spring Boot와 DB까지 연결된 상태입니다.
+3. [고객 앱 연결 확인](http://localhost:3000/api/health)과 [직원 앱 연결 확인](http://localhost:3001/api/health)을 엽니다. 응답의 `data.status`가 `UP`이면 해당 Next.js 앱을 거쳐 Spring Boot와 DB까지 연결된 상태입니다.
 
 각 앱은 브라우저의 `/api/*` 요청을 Spring Boot의 `/app/*`로 전달합니다. 연결 확인 주소 `/api/health`는 Spring Boot의 `/actuator/health`로 연결됩니다. 백엔드 주소를 바꾸려면 해당 앱의 `.env.example`을 `.env.local`로 복사하고 `BACKEND_URL`을 지정합니다. 개발 서버를 다시 시작하고, 배포용으로는 바뀐 주소로 다시 빌드합니다. RDS 접속 정보는 Spring Boot에서 관리합니다.
+
+현재 연결한 경로와 DTO 차이, Spring에 구현되지 않은 API는 [API 연동 현황](./docs/api-integration.md)에서 확인할 수 있습니다.
+
+## Spring 계약에서 DTO 갱신하기
+
+`userapp/dto/`와 `staffapp/dto/`는 각 앱이 사용하는 API 타입을 업무별로 제공합니다. 두 앱의 `generated.ts`는 백엔드의 `docs/api-contract.openapi.yaml`에서 함께 생성합니다. 생성 파일을 저장소에 포함하므로 각 앱을 단독으로 빌드할 때는 백엔드 저장소나 생성 도구가 필요하지 않습니다.
+
+백엔드와 프론트엔드를 같은 상위 폴더에 체크아웃한 뒤, 프론트엔드 **루트**에서 실행합니다.
+
+```sh
+npm ci
+npm run dto:generate
+npm run dto:check
+```
+
+`dto:check`는 파일을 수정하지 않고 생성 결과가 명세와 다른 경우 실패합니다. 백엔드 경로가 다르면 두 명령 모두 `-- --schema "<명세 파일 경로>"`를 덧붙일 수 있습니다. 화면과 API 함수에서는 각 앱의 업무별 DTO 모듈에서 `import type`으로 가져옵니다. 새 계약을 적용할 때는 응답 검증기도 함께 갱신합니다.
 
 ## 검사와 빌드
 

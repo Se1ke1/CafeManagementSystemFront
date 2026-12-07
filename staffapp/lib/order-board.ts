@@ -1,21 +1,4 @@
-export type OrderStatus = "RECEIVED" | "PREPARING" | "READY" | "COMPLETED" | "CANCELLED";
-export type OrderType = "DINE_IN" | "TAKE_OUT";
-
-export interface StaffOrderItem {
-  menuName: string;
-  quantity: number;
-  optionSummary: string | null;
-}
-
-export interface StaffOrder {
-  id: number;
-  orderNo: string;
-  orderType: OrderType;
-  status: OrderStatus;
-  totalAmount: number;
-  createdAt: string;
-  items: StaffOrderItem[];
-}
+import type { OrderStatus, OrderType } from "@/dto/kitchen";
 
 export const STATUS_LABEL: Record<OrderStatus, string> = {
   RECEIVED: "접수",

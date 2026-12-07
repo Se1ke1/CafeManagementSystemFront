@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { menuApi } from "@/lib/api";
 import { formatPrice } from "@/lib/i18n";
 import { useKiosk, useT } from "@/lib/store";
-import type { MenuDetail, OptionGroup, OptionItem } from "@/lib/types";
+import type { MenuDetail, OptionGroup, OptionItem } from "@/dto/legacy";
 
 export function OptionSheet({ menuId, onClose }: { menuId: number; onClose: () => void }) {
   const t = useT();

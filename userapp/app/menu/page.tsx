@@ -1,57 +1,59 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { menuApi } from "@/lib/api";
 import { formatPrice } from "@/lib/i18n";
 import { useKiosk, useT } from "@/lib/store";
-import type { Category, MenuSummary } from "@/lib/types";
 import { OptionSheet } from "@/components/OptionSheet";
+import type { Category } from "@/dto/catalog";
 
-type Tab = "all" | "popular" | number;
+type Tab = "all" | "popular" | Category["id"];
+
+function useMenuList<T>(read: () => Promise<T[]>) {
+  const [items, setItems] = useState<T[]>([]);
+  const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    read().then((data) => {
+      if (active) {
+        setItems(data);
+        setStatus("ready");
+      }
+    }, () => {
+      if (active) setStatus("failed");
+    });
+    return () => { active = false; };
+  }, [read, attempt]);
+
+  function retry() {
+    setStatus("loading");
+    setAttempt((value) => value + 1);
+  }
+  return { items, status, retry };
+}
 
 export default function MenuPage() {
   const router = useRouter();
   const t = useT();
   const { lang, setLang, orderType, lines, changeQty, removeLine, clear, total } = useKiosk();
 
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [menus, setMenus] = useState<MenuSummary[]>([]);
-  const [popular, setPopular] = useState<MenuSummary[]>([]);
+  const categories = useMenuList(menuApi.categories);
+  const menus = useMenuList(menuApi.menus);
+  const popular = useMenuList(menuApi.popular);
   const [tab, setTab] = useState<Tab>("all");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
   const [openMenuId, setOpenMenuId] = useState<number | null>(null);
 
-  async function load() {
-    setError(false);
-    setLoading(true);
-    try {
-      const [c, m, p] = await Promise.all([menuApi.categories(), menuApi.menus(), menuApi.popular(5)]);
-      setCategories(c);
-      setMenus(m);
-      setPopular(p);
-    } catch {
-      setError(true);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  useEffect(() => {
-    load();
-  }, []);
-
-  const visible = useMemo(() => {
-    if (tab === "all") return menus;
-    if (tab === "popular") return popular;
-    return menus.filter((m) => m.categoryId === tab);
-  }, [tab, menus, popular]);
-
+  const list = tab === "popular" ? popular : menus;
+  const visible = tab === "all" || tab === "popular" ? list.items : list.items.filter(
+    (menu) => typeof menu.categoryId === "string" && menu.categoryId.toLowerCase() === tab.toLowerCase(),
+  );
   const tabs: { key: Tab; label: string }[] = [
     { key: "all", label: t("all") },
     { key: "popular", label: t("popular") },
-    ...categories.map((c) => ({ key: c.id as Tab, label: c.name })),
+    ...categories.items.map((c) => ({ key: c.id, label: c.categoryName })),
   ];
 
   return (
@@ -96,21 +98,27 @@ export default function MenuPage() {
               {tb.label}
             </button>
           ))}
+          {categories.status === "failed" && (
+            <div className="space-y-2 text-latte">
+              <p>{t("categoriesFailed")}</p>
+              <button onClick={categories.retry} className="underline">{t("retry")}</button>
+            </div>
+          )}
         </nav>
 
         {/* 메뉴 */}
         <section className="overflow-y-auto p-6">
-          {error ? (
+          {list.status === "failed" ? (
             <div className="flex h-full flex-col items-center justify-center gap-8">
               <p className="text-3xl text-latte">{t("loadFailed")}</p>
               <button
-                onClick={load}
+                onClick={list.retry}
                 className="h-24 rounded-3xl bg-espresso px-14 text-3xl font-bold text-cream"
               >
                 {t("retry")}
               </button>
             </div>
-          ) : loading && menus.length === 0 ? (
+          ) : list.status === "loading" ? (
             <p className="py-20 text-center text-3xl text-latte">{t("loading")}</p>
           ) : (
             <div className="grid grid-cols-3 gap-5">

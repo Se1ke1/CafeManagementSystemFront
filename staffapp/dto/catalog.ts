@@ -1,0 +1,22 @@
+import type { components } from "./generated";
+
+export type Category = components["schemas"]["Category"];
+export type CategoryList = components["schemas"]["CategoryList"];
+export type CategoryWrite = components["schemas"]["CategoryWrite"];
+export type MenuStatus = components["schemas"]["MenuStatus"];
+export type MenuSummary = components["schemas"]["MenuSummary"];
+export type MenuList = components["schemas"]["MenuList"];
+export type MenuDetail = components["schemas"]["MenuDetail"];
+export type OptionGroup = components["schemas"]["OptionGroup"];
+export type OptionItem = components["schemas"]["OptionItem"];
+export type NewOptionGroup = components["schemas"]["NewOptionGroup"];
+export type NewOptionItem = components["schemas"]["NewOptionItem"];
+export type MenuCreate = components["schemas"]["MenuCreate"];
+export type OptionGroupWrite = components["schemas"]["OptionGroupWrite"];
+export type OptionItemWrite = components["schemas"]["OptionItemWrite"];
+export type MenuWrite = components["schemas"]["MenuWrite"];
+export type MenuStatusUpdate = components["schemas"]["MenuStatusUpdate"];
+export type MenuReorder = components["schemas"]["MenuReorder"];
+export type ImageUpload = components["schemas"]["ImageUpload"];
+export type ImageUploadResult = components["schemas"]["ImageUploadResult"];
+export type CatalogChanged = components["schemas"]["CatalogChanged"];

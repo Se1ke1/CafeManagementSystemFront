@@ -9,7 +9,8 @@ import {
   type ReactNode,
 } from "react";
 import { t as translate, type TextKey } from "./i18n";
-import type { CartItemRequest, Lang, OrderType } from "./types";
+import type { OrderType } from "@/dto/order";
+import type { Lang } from "./types";
 
 export interface CartLine {
   key: string;
@@ -34,7 +35,6 @@ interface KioskValue {
   changeQty: (key: string, delta: number) => void;
   removeLine: (key: string) => void;
   clear: () => void;
-  toRequestItems: () => CartItemRequest[];
 }
 
 const KioskContext = createContext<KioskValue | null>(null);
@@ -71,16 +71,6 @@ export function KioskProvider({ children }: { children: ReactNode }) {
 
   const total = lines.reduce((sum, l) => sum + l.unitPrice * l.quantity, 0);
 
-  const toRequestItems = useCallback(
-    () =>
-      lines.map((l) => ({
-        menuId: l.menuId,
-        quantity: l.quantity,
-        optionItemIds: l.optionIds,
-      })),
-    [lines]
-  );
-
   const value = useMemo<KioskValue>(
     () => ({
       lang,
@@ -93,9 +83,8 @@ export function KioskProvider({ children }: { children: ReactNode }) {
       changeQty,
       removeLine,
       clear,
-      toRequestItems,
     }),
-    [lang, orderType, lines, total, addLine, changeQty, removeLine, clear, toRequestItems]
+    [lang, orderType, lines, total, addLine, changeQty, removeLine, clear]
   );
 
   return <KioskContext.Provider value={value}>{children}</KioskContext.Provider>;

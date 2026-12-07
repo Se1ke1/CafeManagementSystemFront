@@ -1,0 +1,12 @@
+{
+  "name": "cafe-frontend-tools",
+  "private": true,
+  "scripts": {
+    "dto:generate": "node scripts/generate-dtos.mjs",
+    "dto:check": "node scripts/generate-dtos.mjs --check"
+  },
+  "devDependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  }
+}

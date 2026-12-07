@@ -22,6 +22,7 @@ export default function MenuPage() {
   const [menus, setMenus] = useState<MenuSummary[]>([]);
   const [popular, setPopular] = useState<MenuSummary[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [categoryError, setCategoryError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // 주문 방식을 아직 고르지 않았으면 첫 화면으로
@@ -33,8 +34,11 @@ export default function MenuPage() {
   useEffect(() => {
     menuApi
       .categories()
-      .then(setCategories)
-      .catch(() => setError(t.menuLoadFail));
+      .then((list) => {
+        setCategories(list);
+        setCategoryError(null);
+      })
+      .catch((e) => setCategoryError(e instanceof Error ? e.message : t.menuLoadFail));
   }, [t]);
 
   const loadMenus = useCallback(async () => {
@@ -42,8 +46,8 @@ export default function MenuPage() {
       setMenus(await menuApi.menus(categoryId ?? undefined));
       setPopular(await menuApi.popular());
       setError(null);
-    } catch {
-      setError(t.menuLoadFail);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t.menuLoadFail);
     }
   }, [categoryId, t]);
 
@@ -85,7 +89,8 @@ export default function MenuPage() {
           ))}
         </nav>
 
-        {error && <p className="text-clay">{error}</p>}
+        {categoryError && <p className="text-clay">{categoryError}</p>}
+        {error && error !== categoryError && <p className="text-clay">{error}</p>}
 
         {categoryId === null && popular.length > 0 && (
           <div className="flex flex-col gap-3">

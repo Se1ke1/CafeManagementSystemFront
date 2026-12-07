@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { setToken, staffApi } from "@/lib/api";
+import { ApiError, staffApi } from "@/lib/api";
 
 // 직원 로그인 화면. 성공하면 주방 보드(/orders)로 이동합니다.
 export default function LoginPage() {
@@ -17,11 +17,14 @@ export default function LoginPage() {
     setBusy(true);
     setError(null);
     try {
-      const res = await staffApi.login(loginId, password);
-      setToken(res.token);
+      await staffApi.login({ id: loginId, password });
       router.replace("/orders");
-    } catch {
-      setError("아이디 또는 비밀번호를 확인해 주세요.");
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) {
+        setError("아이디 또는 비밀번호를 확인해 주세요.");
+      } else {
+        setError(e instanceof ApiError ? e.message : "로그인 서버에 연결할 수 없어요.");
+      }
     } finally {
       setBusy(false);
     }

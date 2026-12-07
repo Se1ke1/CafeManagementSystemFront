@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useKiosk, useT } from "@/lib/store";
-import type { OrderType } from "@/lib/types";
+import type { OrderType } from "@/dto/order";
 
 export default function OrderTypePage() {
   const router = useRouter();

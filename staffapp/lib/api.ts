@@ -1,70 +1,50 @@
-import type { OrderStatus, StaffOrder } from "./types";
+import type { Account, CsrfToken, CurrentAccount, LoginRequest } from "@/dto/auth";
+import type { ApiResponse } from "@/dto/http";
+import type { LegacyStaffOrder, LegacyStatusUpdate } from "@/dto/legacy-orders";
 
-// 백엔드 주소와 직원용 API 경로입니다.
-const API_BASE = "http://localhost:8080";
-const TOKEN_KEY = "staff.token";
-
-const PATHS = {
-  login: "/app/users/login",
-  orders: "/api/staff/orders",
-  status: (id: number) => `/api/staff/orders/${id}/status`,
-  cancel: (id: number) => `/api/staff/orders/${id}/cancel`,
-};
+// 주문 컨트롤러가 구현될 때까지 기존 직원 화면의 경로를 유지합니다.
+const ORDER_PATH = "/api/staff/orders";
 
 export class ApiError extends Error {
-  status: number;
+  readonly status: number;
+
   constructor(status: number, message: string) {
     super(message);
     this.status = status;
   }
 }
 
-export function getToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return localStorage.getItem(TOKEN_KEY);
+function request(path: string, init?: RequestInit): Promise<Response> {
+  return fetch(path, { ...init, credentials: "same-origin", cache: "no-store" });
 }
 
-export function setToken(token: string) {
-  localStorage.setItem(TOKEN_KEY, token);
+async function readData<T>(res: Response): Promise<T> {
+  const envelope: ApiResponse<T> | null = await res.json().catch(() => null);
+  if (!res.ok || envelope?.success !== true) {
+    throw new ApiError(res.status, envelope?.error?.message ?? `서버 응답을 확인해 주세요. (HTTP ${res.status})`);
+  }
+  return envelope.data;
 }
 
-export function clearToken() {
-  localStorage.removeItem(TOKEN_KEY);
+async function write(path: string, method: "POST" | "PATCH", body?: object): Promise<Response> {
+  const csrf = await request("/api/csrf").then(readData<CsrfToken>);
+  const headers = new Headers({ [csrf.headerName]: csrf.token });
+  if (body !== undefined) headers.set("Content-Type", "application/json");
+  return request(path, { method, headers, body: JSON.stringify(body) });
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  const token = getToken();
-  if (token) headers.Authorization = `Bearer ${token}`;
-
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers: { ...headers, ...(init.headers as Record<string, string>) },
-    cache: "no-store",
-  });
-
-  if (!res.ok) throw new ApiError(res.status, `요청 실패 (${res.status})`);
-
-  const text = await res.text();
-  return (text ? JSON.parse(text) : undefined) as T;
+async function finishLegacyOrderAction(res: Response): Promise<void> {
+  if (res.status !== 204) await readData(res);
 }
 
 export const staffApi = {
-  // 백엔드는 아이디를 "id"라는 이름으로 받습니다.
-  login: (loginId: string, password: string) =>
-    request<{ token: string; id: string; name: string; role: string }>(PATHS.login, {
-      method: "POST",
-      body: JSON.stringify({ id: loginId, password }),
-    }),
+  login: (body: LoginRequest) => write("/api/manager/login", "POST", body).then(readData<Account>),
+  me: (signal?: AbortSignal) => request("/api/me", { signal }).then(readData<CurrentAccount>),
+  logout: () => write("/api/logout", "POST").then(readData<null>),
 
-  orders: () => request<StaffOrder[]>(PATHS.orders),
-
-  // 주소에는 주문 번호(orderNo)가 아니라 숫자 id를 넣습니다.
-  changeStatus: (id: number, status: OrderStatus) =>
-    request<void>(PATHS.status(id), {
-      method: "PATCH",
-      body: JSON.stringify({ status }),
-    }),
-
-  cancel: (id: number) => request<void>(PATHS.cancel(id), { method: "POST" }),
+  orders: (signal?: AbortSignal) => request(ORDER_PATH, { signal }).then(readData<LegacyStaffOrder[]>),
+  changeStatus: (id: LegacyStaffOrder["id"], body: LegacyStatusUpdate) =>
+    write(`${ORDER_PATH}/${id}/status`, "PATCH", body).then(finishLegacyOrderAction),
+  cancel: (id: LegacyStaffOrder["id"]) =>
+    write(`${ORDER_PATH}/${id}/cancel`, "POST").then(finishLegacyOrderAction),
 };

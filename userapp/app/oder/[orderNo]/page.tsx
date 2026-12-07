@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { orderApi } from "@/lib/api";
 import { formatPrice, type TextKey } from "@/lib/i18n";
 import { useKiosk, useT } from "@/lib/store";
-import type { Order, OrderStatus } from "@/lib/types";
+import type { Order } from "@/dto/legacy";
+import type { OrderStatus } from "@/dto/order";
 
 const STEPS: OrderStatus[] = ["RECEIVED", "PREPARING", "READY", "COMPLETED"];
 
@@ -20,6 +21,15 @@ const STATUS_KEY: Record<OrderStatus, TextKey> = {
 const RESET_SECONDS = 20;
 
 export default function OrderPage() {
+  const t = useT();
+  return (
+    <Suspense fallback={<p className="p-10 text-3xl text-latte">{t("loading")}</p>}>
+      <OrderStatusPage />
+    </Suspense>
+  );
+}
+
+function OrderStatusPage() {
   const router = useRouter();
   const t = useT();
   const { lang, clear } = useKiosk();

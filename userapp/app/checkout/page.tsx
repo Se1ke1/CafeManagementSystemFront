@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { orderApi } from "@/lib/api";
 import { formatPrice } from "@/lib/i18n";
 import { useKiosk, useT } from "@/lib/store";
-import type { PaymentMethod } from "@/lib/types";
+import type { PaymentMethod } from "@/dto/legacy";
 
 const METHODS: { value: PaymentMethod; key: "card" | "cash" | "mobile" }[] = [
   { value: "CARD", key: "card" },
@@ -16,7 +16,7 @@ const METHODS: { value: PaymentMethod; key: "card" | "cash" | "mobile" }[] = [
 export default function CheckoutPage() {
   const router = useRouter();
   const t = useT();
-  const { lang, lines, total, orderType, toRequestItems } = useKiosk();
+  const { lang, lines, total, orderType } = useKiosk();
   const [method, setMethod] = useState<PaymentMethod | null>(null);
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -33,7 +33,9 @@ export default function CheckoutPage() {
     try {
       const order = await orderApi.create({
         orderType,
-        items: toRequestItems(),
+        items: lines.map(({ menuId, quantity, optionIds }) => ({
+          menuId, quantity, optionItemIds: optionIds,
+        })),
         paymentMethod: method,
       });
       // 장바구니는 주문 화면에서 비웁니다.

@@ -2,100 +2,134 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ApiError, clearToken, getToken, staffApi } from "@/lib/api";
-import {
-  NEXT_LABEL,
-  NEXT_STATUS,
-  ORDER_TYPE_LABEL,
-  type OrderStatus,
-  type StaffOrder,
-} from "@/lib/types";
+import { ApiError, staffApi } from "@/lib/api";
+import type { OrderStatus } from "@/dto/kitchen";
+import type { LegacyStaffOrder } from "@/dto/legacy-orders";
+import { NEXT_LABEL, NEXT_STATUS, ORDER_TYPE_LABEL, STATUS_LABEL } from "@/lib/order-board";
 
 // 칸 구성: 접수 → 제조 중 → 제조 완료
-const COLUMNS: { status: OrderStatus; title: string; accent: string }[] = [
-  { status: "RECEIVED", title: "접수", accent: "bg-[#E9A23B]" },
-  { status: "PREPARING", title: "제조 중", accent: "bg-[#5DB0A0]" },
-  { status: "READY", title: "제조 완료", accent: "bg-[#8DBF6A]" },
+const COLUMNS: { status: OrderStatus; accent: string }[] = [
+  { status: "RECEIVED", accent: "bg-[#E9A23B]" },
+  { status: "PREPARING", accent: "bg-[#5DB0A0]" },
+  { status: "READY", accent: "bg-[#8DBF6A]" },
 ];
 
 const LATE_MINUTES = 10; // 이 시간이 지나면 티켓을 붉게 표시
 
 export default function OrderBoardPage() {
   const router = useRouter();
-  const [orders, setOrders] = useState<StaffOrder[]>([]);
+  const [isStaff, setIsStaff] = useState(false);
+  const [orders, setOrders] = useState<LegacyStaffOrder[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal?: AbortSignal) => {
     try {
-      setOrders(await staffApi.orders());
+      const list = await staffApi.orders(signal);
+      if (signal?.aborted) return false;
+      setOrders(list);
       setError(null);
     } catch (e) {
+      if (signal?.aborted) return false;
       if (e instanceof ApiError && e.status === 401) {
-        clearToken();
         router.replace("/login");
-        return;
+        return false;
       }
-      setError("주문을 불러오지 못했어요. 서버 연결을 확인해 주세요.");
+      if (e instanceof ApiError && (e.status === 403 || e.status === 404)) {
+        setOrders(null);
+        setError("현재 서버에서 직원 주문 목록을 이용할 수 없어요.");
+        return false;
+      }
+      setError(e instanceof ApiError ? e.message : "주문을 불러오지 못했어요. 서버 연결을 확인해 주세요.");
     }
+    return true;
   }, [router]);
 
   // 로그인 확인 + 5초마다 주문 새로고침
   useEffect(() => {
-    if (!getToken()) {
-      router.replace("/login");
-      return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let poll: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      const keepPolling = await load(signal);
+      if (keepPolling && !signal.aborted) poll = setTimeout(refresh, 5000);
     }
-    load();
-    const poll = setInterval(load, 5000);
+    async function checkSession() {
+      try {
+        const { role } = await staffApi.me(signal);
+        if (signal.aborted) return;
+        if (role !== "EMPLOYEE" && role !== "ADMIN") {
+          router.replace("/login");
+          return;
+        }
+        setIsStaff(true);
+        await refresh();
+      } catch (e) {
+        if (!signal.aborted) setError(e instanceof ApiError ? e.message : "로그인 상태를 확인할 수 없어요.");
+      }
+    }
+    void checkSession();
     const clock = setInterval(() => setNow(Date.now()), 30000);
     return () => {
-      clearInterval(poll);
+      controller.abort();
+      clearTimeout(poll);
       clearInterval(clock);
     };
   }, [load, router]);
 
-  async function advance(order: StaffOrder) {
+  async function advance(order: LegacyStaffOrder) {
     const next = NEXT_STATUS[order.status];
     if (!next) return;
     setBusyId(order.id);
     try {
-      await staffApi.changeStatus(order.id, next);
+      await staffApi.changeStatus(order.id, { status: next });
       await load();
-    } catch {
-      setError("상태를 바꾸지 못했어요. 다시 눌러 주세요.");
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "상태를 바꾸지 못했어요. 다시 눌러 주세요.");
     } finally {
       setBusyId(null);
     }
   }
 
-  async function cancel(order: StaffOrder) {
+  async function cancel(order: LegacyStaffOrder) {
     if (!window.confirm(`${order.orderNo} 주문을 취소할까요?`)) return;
     setBusyId(order.id);
     try {
       await staffApi.cancel(order.id);
       await load();
-    } catch {
-      setError("취소하지 못했어요. 다시 시도해 주세요.");
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "취소하지 못했어요. 다시 시도해 주세요.");
     } finally {
       setBusyId(null);
     }
   }
 
-  function logout() {
-    clearToken();
-    router.replace("/login");
+  async function logout() {
+    try {
+      await staffApi.logout();
+      router.replace("/login");
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "로그아웃하지 못했어요. 서버 연결을 확인해 주세요.");
+    }
   }
 
-  const activeCount = orders.filter((o) => o.status !== "COMPLETED" && o.status !== "CANCELLED").length;
+  if (!isStaff) {
+    return (
+      <main className="grid min-h-screen place-items-center bg-[#17201C] p-6 text-[#F4EEE1]">
+        <p>{error ?? "로그인 상태를 확인하고 있어요."}</p>
+      </main>
+    );
+  }
+
+  const activeCount = orders?.filter((o) => o.status !== "COMPLETED" && o.status !== "CANCELLED").length;
 
   return (
     <main className="flex min-h-screen flex-col gap-5 bg-[#17201C] p-6 text-[#F4EEE1]">
       <header className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold">주방 보드</h1>
-          <p className="text-[#9FB0A6]">진행 중 주문 {activeCount}건</p>
+          {activeCount !== undefined && <p className="text-[#9FB0A6]">진행 중 주문 {activeCount}건</p>}
         </div>
         <button
           type="button"
@@ -113,14 +147,14 @@ export default function OrderBoardPage() {
       )}
 
       <div className="grid flex-1 grid-cols-3 gap-5">
-        {COLUMNS.map((col) => {
+        {orders && COLUMNS.map((col) => {
           const list = orders.filter((o) => o.status === col.status);
           return (
             <section key={col.status} className="flex min-h-[70vh] flex-col gap-4 rounded-[20px] bg-[#1F2B25] p-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <span className={`h-4 w-4 rounded-full ${col.accent}`} />
-                  <h2 className="text-2xl font-bold">{col.title}</h2>
+                  <h2 className="text-2xl font-bold">{STATUS_LABEL[col.status]}</h2>
                 </div>
                 <span className="text-2xl font-bold text-[#9FB0A6]">{list.length}</span>
               </div>
