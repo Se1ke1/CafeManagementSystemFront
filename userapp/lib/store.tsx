@@ -10,14 +10,15 @@ import {
 } from "react";
 import { t as translate, type TextKey } from "./i18n";
 import type { OrderType } from "@/dto/order";
+import type { Id } from "@/dto/common";
 import type { Lang } from "./types";
 
 export interface CartLine {
   key: string;
-  menuId: number;
+  menuId: Id;
   name: string;
   optionText: string;
-  optionIds: number[];
+  optionIds: Id[];
   unitPrice: number;
   quantity: number;
 }
@@ -46,7 +47,7 @@ export function KioskProvider({ children }: { children: ReactNode }) {
 
   // 같은 메뉴와 같은 옵션이면 한 줄로 합칩니다.
   const addLine = useCallback((line: NewLine, quantity: number) => {
-    const key = `${line.menuId}:${[...line.optionIds].sort((a, b) => a - b).join(",")}`;
+    const key = `${line.menuId}:${[...line.optionIds].sort().join(",")}`;
     setLines((prev) => {
       if (prev.some((l) => l.key === key)) {
         return prev.map((l) => (l.key === key ? { ...l, quantity: l.quantity + quantity } : l));

@@ -1,14 +1,12 @@
-import type { Category, CategoryList } from "@/dto/catalog";
+import type { Category, CategoryList, MenuDetail, MenuSummary, OptionGroup, OptionItem } from "@/dto/catalog";
 import type { Id } from "@/dto/common";
 import type {
-  MenuDetail,
-  MenuSummary,
   Order,
   OrderRequest,
   StatusResponse,
 } from "@/dto/legacy";
 
-class ApiError extends Error {
+export class ApiError extends Error {
   readonly code: string;
   readonly status?: number;
 
@@ -80,27 +78,65 @@ async function categories(): Promise<CategoryList> {
   return data.map(readCategory);
 }
 
-function isMenuSummary(value: unknown): value is MenuSummary {
-  return isObject(value) && typeof value.id === "number"
-    && (typeof value.categoryId === "number" || isUuid(value.categoryId))
-    && typeof value.name === "string" && typeof value.price === "number"
-    && typeof value.status === "string" && typeof value.soldOut === "boolean"
-    && typeof value.displayOrder === "number";
+function hasLabelAndImage(value: Record<string, unknown>) {
+  return isUuid(value.id) && typeof value.name === "string" && value.name.length > 0
+    && (value.imageUrl === null || typeof value.imageUrl === "string");
 }
 
-async function list<T>(path: string, isItem: (value: unknown) => value is T): Promise<T[]> {
+function hasDescription(value: Record<string, unknown>) {
+  return value.description === null || typeof value.description === "string";
+}
+
+function isNonnegativeInteger(value: unknown) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isMenuSummary(value: unknown): value is MenuSummary {
+  return isObject(value) && hasLabelAndImage(value) && isUuid(value.categoryId)
+    && isNonnegativeInteger(value.basePrice) && isNonnegativeInteger(value.sellPrice)
+    && (value.status === "ON_SALE" || value.status === "SOLD_OUT" || value.status === "HIDDEN")
+    && typeof value.isPopular === "boolean" && isNonnegativeInteger(value.displayOrder);
+}
+
+function isOptionItem(value: unknown): value is OptionItem {
+  return isObject(value) && hasLabelAndImage(value) && hasDescription(value)
+    && Number.isSafeInteger(value.basePrice) && Number.isSafeInteger(value.sellPrice);
+}
+
+function isOptionGroup(value: unknown): value is OptionGroup {
+  return isObject(value) && hasLabelAndImage(value) && hasDescription(value)
+    && typeof value.required === "boolean" && typeof value.multiple === "boolean"
+    && Array.isArray(value.items) && value.items.length > 0 && value.items.every(isOptionItem);
+}
+
+function isMenuDetail(value: unknown): value is MenuDetail {
+  return isObject(value) && hasDescription(value) && Array.isArray(value.optionGroups)
+    && value.optionGroups.every(isOptionGroup) && isMenuSummary(value);
+}
+
+async function menus(path: string): Promise<MenuSummary[]> {
   const data = await request<unknown>(path);
-  if (!Array.isArray(data) || !data.every(isItem)) {
+  if (!Array.isArray(data) || !data.every(isMenuSummary)) {
     throw new ApiError("INVALID_RESPONSE", `${path} 응답이 화면에서 사용하는 목록 형식과 일치하지 않습니다.`);
   }
+  return data.filter((menu) => menu.status !== "HIDDEN");
+}
+
+async function detail(id: Id): Promise<MenuDetail> {
+  const path = `/api/menu/${encodeURIComponent(id)}`;
+  const data = await request<unknown>(path);
+  if (!isMenuDetail(data) || data.id.toLowerCase() !== id.toLowerCase()) {
+    throw new ApiError("INVALID_RESPONSE", `${path} 메뉴 상세 형식을 확인해 주세요.`);
+  }
+  if (data.status === "HIDDEN") throw new ApiError("NOT_FOUND", "메뉴를 찾을 수 없습니다.", 404);
   return data;
 }
 
 export const menuApi = {
   categories,
-  menus: () => list("/api/menu", isMenuSummary),
-  popular: (limit = 5) => list(`/api/menus/popular?limit=${limit}`, isMenuSummary),
-  detail: (id: number) => request<MenuDetail>(`/api/menus/${id}`),
+  menus: (categoryId?: Id) => menus(categoryId ? `/api/menu?categoryId=${encodeURIComponent(categoryId)}` : "/api/menu"),
+  popular: (limit = 5) => menus(`/api/menu/popular?limit=${limit}`),
+  detail,
 };
 
 export const orderApi = {

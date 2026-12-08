@@ -5,21 +5,41 @@ import { menuApi, orderApi } from "../lib/api.ts";
 const success = (data) => Response.json({ success: true, data, error: null });
 const coffeeId = "00000000-0000-4000-8000-000000000005";
 const espressoId = "00000000-0000-4000-8000-000000000006";
+const latte = {
+  id: "00000000-0000-4000-8000-000000000010", categoryId: coffeeId, name: "Latte",
+  imageUrl: "https://cafe.example/latte.png", basePrice: 5000, sellPrice: 4500,
+  status: "ON_SALE", isPopular: true, displayOrder: 1,
+};
+const oat = {
+  id: "00000000-0000-4000-8000-000000000012", name: "Oat", description: null,
+  imageUrl: null, basePrice: 0, sellPrice: -300,
+};
+const milk = {
+  id: "00000000-0000-4000-8000-000000000011", name: "Milk", description: null,
+  imageUrl: null, required: true, multiple: false, items: [oat],
+};
+const detail = { ...latte, description: null, optionGroups: [milk] };
 
 test("reads categories and menus through the same-origin Spring proxy", async (t) => {
   const categories = [
     { id: coffeeId, categoryName: "Coffee", parentId: null },
     { id: espressoId, categoryName: "Espresso", parentId: coffeeId },
   ];
-  const latte = { id: 2, categoryId: coffeeId, name: "Latte", price: 4000, status: "ACTIVE", soldOut: false, displayOrder: 1 };
-  const menus = [latte, { ...latte, id: 3, categoryId: 1, name: "Legacy latte" }];
+  const soldOut = { ...latte, id: "00000000-0000-4000-8000-000000000013", status: "SOLD_OUT" };
+  const hidden = { ...latte, id: "00000000-0000-4000-8000-000000000014", status: "HIDDEN" };
   t.mock.method(globalThis, "fetch", async (path) => {
     if (path === "/api/category") return success(categories);
-    if (path === "/api/menu") return success(menus);
+    if (path === "/api/menu") return success([latte, hidden, soldOut]);
+    if (path === `/api/menu?categoryId=${espressoId}`) return success([]);
+    if (path === "/api/menu/popular?limit=5") return success([latte, hidden]);
+    if (path === `/api/menu/${latte.id}`) return success(detail);
     assert.fail(`Unexpected request ${path}`);
   });
   assert.deepEqual(await menuApi.categories(), categories);
-  assert.deepEqual(await menuApi.menus(), menus);
+  assert.deepEqual(await menuApi.menus(), [latte, soldOut]);
+  assert.deepEqual(await menuApi.menus(espressoId), []);
+  assert.deepEqual(await menuApi.popular(), [latte]);
+  assert.deepEqual(await menuApi.detail(latte.id), detail);
 });
 
 test("projects the Spring category entity and its nested parent to the contract", async (t) => {
@@ -49,12 +69,33 @@ test("rejects malformed category identifiers, names and parents", async (t) => {
   }
 });
 
-test("rejects fieldless menu lists", async (t) => {
+test("rejects malformed menu lists and invalid prices or status", async (t) => {
   const fetch = t.mock.method(globalThis, "fetch");
   fetch.mock.mockImplementation(async () => success({}));
   await assert.rejects(menuApi.menus(), { code: "INVALID_RESPONSE" });
-  fetch.mock.mockImplementation(async () => success([{ id: 1 }]));
-  await assert.rejects(menuApi.menus(), { code: "INVALID_RESPONSE" });
+  for (const invalid of [{ id: 1 }, { ...latte, id: 12 }, { ...latte, basePrice: -1 },
+    { ...latte, status: "ACTIVE" }, { ...latte, sellPrice: 1.5 }]) {
+    fetch.mock.mockImplementation(async () => success([invalid]));
+    await assert.rejects(menuApi.menus(), { code: "INVALID_RESPONSE" });
+  }
+});
+
+test("reads empty option groups and rejects malformed detail before it reaches the sheet", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async () => success({ ...detail, optionGroups: [] }));
+  assert.deepEqual((await menuApi.detail(latte.id)).optionGroups, []);
+  for (const invalid of [latte, { ...detail, optionGroups: null }, { ...detail, optionGroups: [
+    { ...milk, items: [] },
+  ] }, { ...detail, optionGroups: [{ ...milk, items: [{ ...oat, sellPrice: "300" }] }] }]) {
+    fetch.mock.mockImplementation(async () => success(invalid));
+    await assert.rejects(menuApi.detail(latte.id), { code: "INVALID_RESPONSE" });
+  }
+});
+
+test("handles a menu becoming sold out or hidden between list and detail", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async () => success({ ...detail, status: "SOLD_OUT" }));
+  assert.equal((await menuApi.detail(latte.id)).status, "SOLD_OUT");
+  fetch.mock.mockImplementation(async () => success({ ...detail, status: "HIDDEN" }));
+  await assert.rejects(menuApi.detail(latte.id), { status: 404 });
 });
 
 test("preserves Spring error codes and messages, including failures returned with HTTP 200", async (t) => {
@@ -90,7 +131,7 @@ test("uses the CSRF header and session for order writes through the proxy", asyn
 });
 
 test("keeps the existing checkout payload and order number until the order API migrates", async (t) => {
-  const payload = { orderType: "TAKE_OUT", items: [{ menuId: 2, quantity: 1, optionItemIds: [4] }], paymentMethod: "MOBILE" };
+  const payload = { orderType: "TAKE_OUT", items: [{ menuId: latte.id, quantity: 1, optionItemIds: [oat.id] }], paymentMethod: "MOBILE" };
   const order = {
     id: 10, orderNo: "A017", orderType: "TAKE_OUT", status: "RECEIVED",
     totalAmount: 4000, paymentMethod: "MOBILE", createdAt: "2026-12-04T05:11:00Z",

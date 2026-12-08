@@ -1,53 +1,12 @@
-// 기존 메뉴·주문 호출이 사용하는 숫자 ID와 단일 가격 형식. Spring 구현 전환 시 교체한다.
-import type { Category } from "./catalog";
+// 주문 API 전환 전까지 사용하는 결제 및 주문 응답 형식.
+import type { CartItemInput } from "./cart";
 import type { OrderStatus, OrderType } from "./order";
 
 export type PaymentMethod = "CARD" | "CASH" | "MOBILE";
 
-export interface MenuSummary {
-  id: number;
-  categoryId: number | Category["id"];
-  name: string;
-  price: number;
-  status: string;
-  soldOut: boolean;
-  displayOrder: number;
-}
-
-export interface OptionItem {
-  id: number;
-  name: string;
-  extraPrice: number;
-}
-
-export interface OptionGroup {
-  id: number;
-  name: string;
-  required: boolean;
-  multiple: boolean;
-  items: OptionItem[];
-}
-
-export interface MenuDetail {
-  id: number;
-  categoryId: number | Category["id"];
-  categoryName: string;
-  name: string;
-  description: string | null;
-  price: number;
-  status: string;
-  optionGroups: OptionGroup[];
-}
-
-export interface CartItemRequest {
-  menuId: number;
-  quantity: number;
-  optionItemIds: number[];
-}
-
 export interface OrderRequest {
   orderType: OrderType;
-  items: CartItemRequest[];
+  items: CartItemInput[];
   paymentMethod: PaymentMethod;
 }
 

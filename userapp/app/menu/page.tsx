@@ -1,38 +1,38 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { menuApi } from "@/lib/api";
 import { formatPrice } from "@/lib/i18n";
 import { useKiosk, useT } from "@/lib/store";
 import { OptionSheet } from "@/components/OptionSheet";
+import { CatalogImage } from "@/components/CatalogImage";
+import { CatalogPrice } from "@/components/CatalogPrice";
 import type { Category } from "@/dto/catalog";
+import type { Id } from "@/dto/common";
 
 type Tab = "all" | "popular" | Category["id"];
 
 function useMenuList<T>(read: () => Promise<T[]>) {
-  const [items, setItems] = useState<T[]>([]);
-  const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
+  const [result, setResult] = useState<{ read: typeof read; items: T[] | null } | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
     read().then((data) => {
-      if (active) {
-        setItems(data);
-        setStatus("ready");
-      }
+      if (active) setResult({ read, items: data });
     }, () => {
-      if (active) setStatus("failed");
+      if (active) setResult({ read, items: null });
     });
     return () => { active = false; };
   }, [read, attempt]);
 
   function retry() {
-    setStatus("loading");
+    setResult(null);
     setAttempt((value) => value + 1);
   }
-  return { items, status, retry };
+  if (!result || result.read !== read) return { items: [], status: "loading", retry };
+  return { items: result.items ?? [], status: result.items ? "ready" : "failed", retry };
 }
 
 export default function MenuPage() {
@@ -41,15 +41,13 @@ export default function MenuPage() {
   const { lang, setLang, orderType, lines, changeQty, removeLine, clear, total } = useKiosk();
 
   const categories = useMenuList(menuApi.categories);
-  const menus = useMenuList(menuApi.menus);
-  const popular = useMenuList(menuApi.popular);
   const [tab, setTab] = useState<Tab>("all");
-  const [openMenuId, setOpenMenuId] = useState<number | null>(null);
-
-  const list = tab === "popular" ? popular : menus;
-  const visible = tab === "all" || tab === "popular" ? list.items : list.items.filter(
-    (menu) => typeof menu.categoryId === "string" && menu.categoryId.toLowerCase() === tab.toLowerCase(),
-  );
+  const [openMenuId, setOpenMenuId] = useState<Id | null>(null);
+  const readMenus = useCallback(() => {
+    if (tab === "popular") return menuApi.popular();
+    return menuApi.menus(tab === "all" ? undefined : tab);
+  }, [tab]);
+  const list = useMenuList(readMenus);
   const tabs: { key: Tab; label: string }[] = [
     { key: "all", label: t("all") },
     { key: "popular", label: t("popular") },
@@ -90,6 +88,7 @@ export default function MenuPage() {
           {tabs.map((tb) => (
             <button
               key={String(tb.key)}
+              aria-pressed={tab === tb.key}
               onClick={() => setTab(tb.key)}
               className={`min-h-[96px] rounded-3xl px-4 text-2xl font-bold ${
                 tab === tb.key ? "bg-espresso text-cream" : "bg-paper"
@@ -120,22 +119,30 @@ export default function MenuPage() {
             </div>
           ) : list.status === "loading" ? (
             <p className="py-20 text-center text-3xl text-latte">{t("loading")}</p>
+          ) : list.items.length === 0 ? (
+            <p className="py-20 text-center text-3xl text-latte">{t("noMenus")}</p>
           ) : (
             <div className="grid grid-cols-3 gap-5">
-              {visible.map((m) => (
+              {list.items.map((m) => (
                 <button
                   key={m.id}
-                  disabled={m.soldOut}
+                  disabled={m.status !== "ON_SALE"}
                   onClick={() => setOpenMenuId(m.id)}
                   className="relative flex min-h-[190px] flex-col justify-between rounded-[28px] bg-paper p-7 text-left disabled:opacity-55"
                 >
-                  <span className="font-serif text-4xl leading-tight">{m.name}</span>
-                  <span className="text-3xl font-bold text-clay">{formatPrice(lang, m.price)}</span>
-                  {m.soldOut && (
-                    <span className="absolute right-5 top-5 rounded-full bg-mute px-4 py-1 text-lg">
-                      {t("soldOut")}
-                    </span>
-                  )}
+                  <CatalogImage url={m.imageUrl} className="mb-4 h-28 w-full rounded-2xl object-cover" />
+                  <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    <span className="font-serif text-4xl leading-tight">{m.name}</span>
+                    {m.isPopular && tab !== "popular" && (
+                      <span className="text-lg font-bold text-clay">{t("popular")}</span>
+                    )}
+                    {m.status === "SOLD_OUT" && (
+                      <span className="rounded-full bg-mute px-3 py-1 text-lg text-cream">{t("soldOut")}</span>
+                    )}
+                  </span>
+                  <span className="text-3xl font-bold text-clay">
+                    <CatalogPrice lang={lang} basePrice={m.basePrice} sellPrice={m.sellPrice} />
+                  </span>
                 </button>
               ))}
             </div>
@@ -203,7 +210,7 @@ export default function MenuPage() {
       </div>
 
       {openMenuId !== null && (
-        <OptionSheet menuId={openMenuId} onClose={() => setOpenMenuId(null)} />
+        <OptionSheet key={openMenuId} menuId={openMenuId} onClose={() => setOpenMenuId(null)} />
       )}
     </main>
   );
