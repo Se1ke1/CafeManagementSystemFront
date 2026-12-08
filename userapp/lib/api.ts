@@ -1,5 +1,7 @@
 import type { Category, CategoryList, MenuDetail, MenuSummary, OptionGroup, OptionItem } from "@/dto/catalog";
 import type { Id } from "@/dto/common";
+import type { Account, CurrentAccount, CustomerRegistration, LoginRequest } from "@/dto/auth";
+import type { CartItemInput, CartLine, CartReplace, CartView, OptionPriceSnapshot, PricedLine, PriceQuote, QuoteRequest } from "@/dto/cart";
 import type {
   Order,
   OrderRequest,
@@ -21,15 +23,16 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function request<T>(path: string, init: RequestInit = {}, expectedAccountId?: Id): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body) headers.set("Content-Type", "application/json");
-  if (init.method === "POST") {
+  if (init.method && !["GET", "HEAD", "OPTIONS"].includes(init.method.toUpperCase())) {
     const csrf = await request<unknown>("/api/csrf");
     if (!isObject(csrf) || typeof csrf.headerName !== "string" || typeof csrf.token !== "string") {
       throw new ApiError("INVALID_RESPONSE", "CSRF 토큰 응답 형식을 확인해 주세요.");
     }
     headers.set(csrf.headerName, csrf.token);
+    if (expectedAccountId) await confirmCustomer(expectedAccountId);
   }
   const res = await fetch(path, {
     ...init,
@@ -87,7 +90,7 @@ function hasDescription(value: Record<string, unknown>) {
   return value.description === null || typeof value.description === "string";
 }
 
-function isNonnegativeInteger(value: unknown) {
+function isNonnegativeInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
@@ -137,6 +140,101 @@ export const menuApi = {
   menus: (categoryId?: Id) => menus(categoryId ? `/api/menu?categoryId=${encodeURIComponent(categoryId)}` : "/api/menu"),
   popular: (limit = 5) => menus(`/api/menu/popular?limit=${limit}`),
   detail,
+};
+
+function isAccount(value: unknown): value is Account {
+  return isObject(value) && isUuid(value.id) && typeof value.username === "string"
+    && typeof value.name === "string" && ["USER", "EMPLOYEE", "ADMIN"].includes(String(value.role));
+}
+
+async function currentAccount(): Promise<CurrentAccount> {
+  const data = await request<unknown>("/api/me");
+  if (isObject(data) && data.role === "GUEST") return { role: "GUEST" };
+  if (isAccount(data)) return data;
+  throw new ApiError("INVALID_RESPONSE", "계정 응답 형식을 확인해 주세요.");
+}
+
+async function confirmCustomer(id: Id) {
+  const account = await currentAccount();
+  if (account.role !== "USER" || account.id !== id) {
+    throw new ApiError("SESSION_CHANGED", "로그인 세션이 변경되었습니다. 장바구니를 다시 열어 주세요.", 401);
+  }
+}
+
+async function submitCredentials(path: string, body: CustomerRegistration | LoginRequest): Promise<Account> {
+  const data = await request<unknown>(path, { method: "POST", body: JSON.stringify(body) });
+  if (isAccount(data) && data.role === "USER") return data;
+  throw new ApiError("INVALID_RESPONSE", "회원 응답 형식을 확인해 주세요.");
+}
+
+export const authApi = {
+  me: currentAccount,
+  register: (body: CustomerRegistration) => submitCredentials("/api/users/register", body),
+  login: (body: LoginRequest) => submitCredentials("/api/users/login", body),
+  logout: () => request<null>("/api/logout", { method: "POST" }),
+};
+
+function isQuantity(value: unknown) {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 99;
+}
+
+function isSelection(value: unknown): value is CartItemInput {
+  return isObject(value) && isUuid(value.menuId) && isQuantity(value.quantity)
+    && Array.isArray(value.optionItemIds) && value.optionItemIds.every(isUuid);
+}
+
+function isOptionSnapshot(value: unknown): value is OptionPriceSnapshot {
+  return isObject(value) && isUuid(value.groupId) && typeof value.groupName === "string"
+    && isUuid(value.optionItemId) && typeof value.optionItemName === "string"
+    && Number.isSafeInteger(value.basePrice) && Number.isSafeInteger(value.sellPrice);
+}
+
+function isPricedLine(value: unknown): value is PricedLine {
+  return isObject(value) && isUuid(value.menuId) && typeof value.menuName === "string"
+    && isQuantity(value.quantity) && Array.isArray(value.selectedOptions) && value.selectedOptions.every(isOptionSnapshot)
+    && [value.basePrice, value.sellPrice, value.unitBaseAmount, value.unitSellAmount,
+      value.lineBaseAmount, value.lineSellAmount].every(isNonnegativeInteger);
+}
+
+function isCartLine(value: unknown): value is CartLine {
+  if (!isObject(value) || !isSelection(value.selection)) return false;
+  if (value.availability === "AVAILABLE") return isPricedLine(value.pricing);
+  return ["SOLD_OUT", "UNAVAILABLE", "OPTIONS_CHANGED"].includes(String(value.availability))
+    && value.pricing === null && typeof value.lastSelectionLabel === "string";
+}
+
+function readCart(value: unknown): CartView {
+  if (isObject(value) && typeof value.version === "number" && isNonnegativeInteger(value.version)
+    && Array.isArray(value.items) && value.items.every(isCartLine)) {
+    const { version, items, totalBaseAmount, totalSellAmount } = value;
+    if (items.some(line => line.availability !== "AVAILABLE")) {
+      if (totalBaseAmount === null && totalSellAmount === null) return { version, items, totalBaseAmount, totalSellAmount };
+    } else if (isNonnegativeInteger(totalBaseAmount) && isNonnegativeInteger(totalSellAmount)) {
+      return { version, items, totalBaseAmount, totalSellAmount };
+    }
+  }
+  throw new ApiError("INVALID_RESPONSE", "장바구니 응답 형식을 확인해 주세요.");
+}
+
+export const cartApi = {
+  async get(expectedAccountId?: Id): Promise<CartView> {
+    const data = await request<unknown>("/api/users/cart");
+    if (expectedAccountId) await confirmCustomer(expectedAccountId);
+    return readCart(data);
+  },
+  async replace(body: CartReplace, expectedAccountId?: Id): Promise<CartView> {
+    return readCart(await request("/api/users/cart", { method: "PUT", body: JSON.stringify(body) }, expectedAccountId));
+  },
+  async quote(body: QuoteRequest, expectedAccountId?: Id): Promise<PriceQuote> {
+    const data = await request<unknown>("/api/orders/quote", { method: "POST", body: JSON.stringify(body) }, expectedAccountId);
+    if (isObject(data) && isUuid(data.quoteId) && typeof data.expiresAt === "string"
+      && Number.isFinite(Date.parse(data.expiresAt)) && Array.isArray(data.items) && data.items.every(isPricedLine)
+      && isNonnegativeInteger(data.totalBaseAmount) && isNonnegativeInteger(data.totalSellAmount)) {
+      const { quoteId, expiresAt, items, totalBaseAmount, totalSellAmount } = data;
+      return { quoteId, expiresAt, items, totalBaseAmount, totalSellAmount };
+    }
+    throw new ApiError("INVALID_RESPONSE", "견적 응답 형식을 확인해 주세요.");
+  },
 };
 
 export const orderApi = {

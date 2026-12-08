@@ -8,6 +8,11 @@ import { useKiosk, useT } from "@/lib/store";
 import { OptionSheet } from "@/components/OptionSheet";
 import { CatalogImage } from "@/components/CatalogImage";
 import { CatalogPrice } from "@/components/CatalogPrice";
+import { CartStatus } from "@/components/CartStatus";
+import { CustomerAccountControls } from "@/components/CustomerAccountControls";
+import { cartText } from "@/lib/cart-text";
+import { MAX_LINE_QUANTITY, selectionKey } from "@/lib/cart";
+import type { CartLine } from "@/dto/cart";
 import type { Category } from "@/dto/catalog";
 import type { Id } from "@/dto/common";
 
@@ -38,11 +43,12 @@ function useMenuList<T>(read: () => Promise<T[]>) {
 export default function MenuPage() {
   const router = useRouter();
   const t = useT();
-  const { lang, setLang, orderType, lines, changeQty, removeLine, clear, total } = useKiosk();
+  const { lang, setLang, orderType, cart, status, guest, changeQty, removeLine, clear } = useKiosk();
+  const canEdit = status === "ready";
 
   const categories = useMenuList(menuApi.categories);
   const [tab, setTab] = useState<Tab>("all");
-  const [openMenuId, setOpenMenuId] = useState<Id | null>(null);
+  const [sheet, setSheet] = useState<{ menuId: Id; existing?: CartLine; version?: number } | null>(null);
   const readMenus = useCallback(() => {
     if (tab === "popular") return menuApi.popular();
     return menuApi.menus(tab === "all" ? undefined : tab);
@@ -55,8 +61,8 @@ export default function MenuPage() {
   ];
 
   return (
-    <main className="flex h-dvh flex-col">
-      <header className="flex items-center justify-between border-b border-line px-8 py-5">
+    <main className="flex min-h-dvh flex-col lg:h-dvh">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
         <div className="flex items-center gap-6">
           <button onClick={() => router.push("/order-type")} className="text-2xl text-latte">
             ← {t("back")}
@@ -66,7 +72,8 @@ export default function MenuPage() {
             {orderType === "DINE_IN" ? t("badgeDineIn") : t("badgeTakeOut")}
           </span>
         </div>
-        <div className="flex overflow-hidden rounded-full border-2 border-line text-2xl">
+        <CustomerAccountControls />
+        <div className="flex overflow-hidden rounded-full border-2 border-line text-lg">
           <button
             onClick={() => setLang("ko")}
             className={`px-6 py-3 ${lang === "ko" ? "bg-espresso text-cream" : ""}`}
@@ -82,9 +89,9 @@ export default function MenuPage() {
         </div>
       </header>
 
-      <div className="grid min-h-0 flex-1 grid-cols-[200px_1fr_420px]">
+      <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(9rem,14%)_1fr_minmax(19rem,30%)]">
         {/* 카테고리 */}
-        <nav className="flex flex-col gap-3 overflow-y-auto border-r border-line p-5">
+        <nav className="flex gap-3 overflow-x-auto border-r border-line p-5 lg:flex-col lg:overflow-y-auto">
           {tabs.map((tb) => (
             <button
               key={String(tb.key)}
@@ -122,12 +129,12 @@ export default function MenuPage() {
           ) : list.items.length === 0 ? (
             <p className="py-20 text-center text-3xl text-latte">{t("noMenus")}</p>
           ) : (
-            <div className="grid grid-cols-3 gap-5">
+            <div className="grid gap-5 sm:grid-cols-2 2xl:grid-cols-3">
               {list.items.map((m) => (
                 <button
                   key={m.id}
                   disabled={m.status !== "ON_SALE"}
-                  onClick={() => setOpenMenuId(m.id)}
+                  onClick={() => setSheet({ menuId: m.id, version: cart?.version })}
                   className="relative flex min-h-[190px] flex-col justify-between rounded-[28px] bg-paper p-7 text-left disabled:opacity-55"
                 >
                   <CatalogImage url={m.imageUrl} className="mb-4 h-28 w-full rounded-2xl object-cover" />
@@ -152,65 +159,83 @@ export default function MenuPage() {
         {/* 장바구니 */}
         <aside className="flex min-h-0 flex-col border-l border-line bg-paper">
           <div className="flex items-center justify-between border-b border-line p-6">
-            <h2 className="font-serif text-4xl">{t("yourOrder")}</h2>
-            {lines.length > 0 && (
-              <button onClick={clear} className="text-xl text-latte underline">
+            <h2 className="font-serif text-4xl">{cartText(lang, "cart")}</h2>
+            {!!cart?.items.length && (
+              <button disabled={!canEdit} onClick={clear} className="text-xl text-latte underline">
                 {t("clear")}
               </button>
             )}
           </div>
 
+          {guest && <p className="px-6 pt-4 text-latte">{cartText(lang, "guestCart")}</p>}
+          <CartStatus />
           <ul className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-6">
-            {lines.length === 0 && (
+            {cart?.items.length === 0 && (
               <li className="py-20 text-center text-2xl text-latte">{t("emptyCart")}</li>
             )}
-            {lines.map((l) => (
-              <li key={l.key} className="rounded-3xl bg-cream p-5">
-                <div className="flex justify-between gap-4">
-                  <div>
-                    <p className="text-2xl font-bold">{l.name}</p>
-                    {l.optionText && <p className="mt-1 text-lg text-latte">{l.optionText}</p>}
-                  </div>
-                  <button onClick={() => removeLine(l.key)} className="text-2xl text-latte">
-                    ✕
-                  </button>
-                </div>
-                <div className="mt-4 flex items-center justify-between">
-                  <div className="flex items-center gap-4">
-                    <button className="stepper" onClick={() => changeQty(l.key, -1)}>
-                      −
+            {cart?.items.map(line => {
+              const key = selectionKey(line.selection);
+              const { quantity } = line.selection;
+              const { pricing } = line;
+              const name = line.availability === "AVAILABLE" ? line.pricing.menuName : line.lastSelectionLabel;
+              return (
+                <li key={key} className="rounded-3xl bg-cream p-5">
+                  <div className="flex justify-between gap-4">
+                    <div>
+                      <p className="text-2xl font-bold">{name}</p>
+                      {pricing && <p className="mt-1 text-lg text-latte">{pricing.selectedOptions.map(i => i.optionItemName).join(", ")}</p>}
+                      {line.availability === "SOLD_OUT" && <p className="text-clay">{t("soldOut")}</p>}
+                      {line.availability === "UNAVAILABLE" && <p className="text-clay">{t("unavailable")}</p>}
+                      {line.availability === "OPTIONS_CHANGED" && <p className="text-clay">{cartText(lang, "optionsChanged")}</p>}
+                      {(pricing || line.availability === "OPTIONS_CHANGED") && (
+                        <button className="mt-2 text-latte underline" disabled={!canEdit}
+                          onClick={() => setSheet({ menuId: line.selection.menuId, existing: line, version: cart.version })}>
+                          {cartText(lang, "edit")}
+                        </button>
+                      )}
+                    </div>
+                    <button disabled={!canEdit} aria-label={name + " " + cartText(lang, "remove")} onClick={() => removeLine(key)} className="text-2xl text-latte">
+                      ✕
                     </button>
-                    <span className="w-10 text-center text-3xl font-bold">{l.quantity}</span>
-                    <button className="stepper" onClick={() => changeQty(l.key, 1)}>
-                      +
-                    </button>
                   </div>
-                  <span className="text-2xl font-bold">
-                    {formatPrice(lang, l.unitPrice * l.quantity)}
-                  </span>
-                </div>
-              </li>
-            ))}
+                  <div className="mt-4 flex items-center justify-between">
+                    <div className="flex items-center gap-4">
+                      <button disabled={!canEdit || !pricing} className="stepper" onClick={() => changeQty(key, -1)}>
+                        −
+                      </button>
+                      <span className="w-10 text-center text-3xl font-bold">{quantity}</span>
+                      <button disabled={!canEdit || !pricing || quantity >= MAX_LINE_QUANTITY} className="stepper" onClick={() => changeQty(key, 1)}>
+                        +
+                      </button>
+                    </div>
+                    <span className="text-2xl font-bold">
+                      {pricing && formatPrice(lang, pricing.lineSellAmount)}
+                    </span>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
 
           <div className="space-y-5 border-t border-line p-6">
             <div className="flex items-end justify-between">
               <span className="text-2xl text-latte">{t("total")}</span>
-              <span className="font-serif text-5xl">{formatPrice(lang, total)}</span>
+              <span className="font-serif text-5xl">{cart?.totalSellAmount != null ? formatPrice(lang, cart.totalSellAmount) : "—"}</span>
             </div>
+            {cart?.totalSellAmount === null && <p className="text-clay">{cartText(lang, "fixCart")}</p>}
             <button
-              disabled={lines.length === 0}
+              disabled={!canEdit || !cart?.items.length || cart.totalSellAmount === null}
               onClick={() => router.push("/checkout")}
               className="h-28 w-full rounded-3xl bg-clay text-4xl font-bold text-paper disabled:bg-mute"
             >
-              {t("pay")}
+              {cartText(lang, "quote")}
             </button>
           </div>
         </aside>
       </div>
 
-      {openMenuId !== null && (
-        <OptionSheet key={openMenuId} menuId={openMenuId} onClose={() => setOpenMenuId(null)} />
+      {sheet && sheet.version === cart?.version && (
+        <OptionSheet key={sheet.menuId} menuId={sheet.menuId} existing={sheet.existing} onClose={() => setSheet(null)} />
       )}
     </main>
   );

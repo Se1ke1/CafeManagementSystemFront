@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useKiosk, useT } from "@/lib/store";
 import type { OrderType } from "@/dto/order";
+import { CustomerAccountControls } from "@/components/CustomerAccountControls";
 
 export default function OrderTypePage() {
   const router = useRouter();
@@ -16,10 +17,11 @@ export default function OrderTypePage() {
 
   return (
     <main className="flex h-dvh flex-col gap-10 p-10">
-      <header>
+      <header className="flex items-center justify-between gap-4">
         <button onClick={() => router.back()} className="text-2xl text-latte">
           ← {t("back")}
         </button>
+        <CustomerAccountControls />
       </header>
 
       <h1 className="font-serif text-7xl">{t("orderTypeTitle")}</h1>

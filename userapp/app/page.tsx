@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useKiosk } from "@/lib/store";
+import { CustomerAccountControls } from "@/components/CustomerAccountControls";
 
 export default function LanguagePage() {
   const router = useRouter();
@@ -35,6 +36,7 @@ export default function LanguagePage() {
       </div>
 
       <p className="text-2xl text-latte">언어를 선택해 주세요 · Please choose your language</p>
+      <CustomerAccountControls />
     </main>
   );
 }

@@ -409,7 +409,7 @@ export interface paths {
         put?: never;
         /**
          * 선택 항목의 현재 가격 확인
-         * @description 비로그인도 현재 세션으로 견적을 받을 수 있다. 주문 생성 권한은 채널별로 별도 확인한다.
+         * @description 비회원도 현재 세션으로 견적을 받을 수 있다. 견적은 5분 동안 유효하며 한 세션에 유효한 견적이 64개이면 다음 발급 요청에 429를 반환한다.
          */
         post: operations["quoteOrder"];
         delete?: never;
@@ -2687,6 +2687,7 @@ export interface operations {
             200: components["responses"]["CartViewSuccess"];
             400: components["responses"]["Failure"];
             409: components["responses"]["Failure"];
+            422: components["responses"]["Failure"];
             default: components["responses"]["Failure"];
         };
     };
@@ -2711,6 +2712,7 @@ export interface operations {
             403: components["responses"]["Failure"];
             409: components["responses"]["Failure"];
             422: components["responses"]["Failure"];
+            429: components["responses"]["Failure"];
             default: components["responses"]["Failure"];
         };
     };

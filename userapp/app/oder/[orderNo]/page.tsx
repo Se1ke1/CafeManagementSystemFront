@@ -32,7 +32,7 @@ export default function OrderPage() {
 function OrderStatusPage() {
   const router = useRouter();
   const t = useT();
-  const { lang, clear } = useKiosk();
+  const { lang } = useKiosk();
   const { orderNo } = useParams<{ orderNo: string }>();
 
   const [order, setOrder] = useState<Order | null>(null);
@@ -40,11 +40,6 @@ function OrderStatusPage() {
   const [cancelling, setCancelling] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [left, setLeft] = useState(RESET_SECONDS);
-
-  // 주문이 끝났으니 장바구니를 비웁니다.
-  useEffect(() => {
-    clear();
-  }, [clear]);
 
   // 4초마다 주문 상태를 확인합니다.
   useEffect(() => {

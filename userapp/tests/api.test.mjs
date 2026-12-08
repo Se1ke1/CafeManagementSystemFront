@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { menuApi, orderApi } from "../lib/api.ts";
+import { authApi, cartApi, menuApi, orderApi } from "../lib/api.ts";
 
 const success = (data) => Response.json({ success: true, data, error: null });
 const coffeeId = "00000000-0000-4000-8000-000000000005";
@@ -19,6 +19,42 @@ const milk = {
   imageUrl: null, required: true, multiple: false, items: [oat],
 };
 const detail = { ...latte, description: null, optionGroups: [milk] };
+
+test("uses Spring's username field id and preserves the raw password", async (t) => {
+  const account = { id: coffeeId, username: "customer", name: "회원", role: "USER" };
+  const credentials = { id: "customer", password: " password " };
+  const writes = [];
+  t.mock.method(globalThis, "fetch", async (path, init) => {
+    assert.equal(init.credentials, "same-origin");
+    if (path === "/api/csrf") return success({ headerName: "X-Session-Csrf", token: "example" });
+    if (path === "/api/me") return success({ role: "GUEST" });
+    assert.equal(init.method, "POST");
+    assert.equal(init.headers.get("X-Session-Csrf"), "example");
+    writes.push([path, init.body && JSON.parse(init.body)]);
+    return success(path === "/api/logout" ? null : account);
+  });
+  assert.deepEqual(await authApi.me(), { role: "GUEST" });
+  assert.deepEqual(await authApi.register({ ...credentials, name: "회원" }), account);
+  assert.deepEqual(await authApi.login(credentials), account);
+  await authApi.logout();
+  assert.deepEqual(writes, [
+    ["/api/users/register", { ...credentials, name: "회원" }],
+    ["/api/users/login", credentials],
+    ["/api/logout", undefined],
+  ]);
+});
+
+test("a customer switch between preparing and submitting a cart prevents the write", async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async path => {
+    calls.push(path);
+    if (path === "/api/csrf") return success({ headerName: "X-CSRF-TOKEN", token: "example" });
+    if (path === "/api/me") return success({ id: espressoId, username: "other", name: "다른 회원", role: "USER" });
+    assert.fail("Cart write must belong to the currently signed-in member");
+  });
+  await assert.rejects(cartApi.replace({ expectedVersion: 1, items: [] }, coffeeId), { code: "SESSION_CHANGED" });
+  assert.deepEqual(calls, ["/api/csrf", "/api/me"]);
+});
 
 test("reads categories and menus through the same-origin Spring proxy", async (t) => {
   const categories = [
