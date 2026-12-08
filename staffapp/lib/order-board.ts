@@ -1,4 +1,4 @@
-import type { ChangeOrderStatus, OrderStatus } from "@/dto/kitchen";
+import type { ChangeOrderStatus, KitchenOrderState, KitchenTicket, OrderStatus } from "@/dto/kitchen";
 
 export const STATUS_LABEL: Record<OrderStatus, string> = {
   RECEIVED: "접수",
@@ -21,3 +21,11 @@ export const NEXT_LABEL: Partial<Record<OrderStatus, string>> = {
   PREPARING: "제조 완료",
   READY: "수령 완료",
 };
+
+export function applyKitchenState(tickets: KitchenTicket[], state: KitchenOrderState): KitchenTicket[] {
+  return tickets.flatMap((ticket) => {
+    if (ticket.id !== state.orderId || ticket.version > state.version) return [ticket];
+    if (state.status === "COMPLETED" || state.status === "CANCELLED") return [];
+    return [{ ...ticket, status: state.status, version: state.version }];
+  });
+}

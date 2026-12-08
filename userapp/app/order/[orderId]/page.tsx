@@ -20,7 +20,8 @@ export default function ReceiptPage() {
 
 function ReceiptRoute() {
   const { orderId } = useParams<{ orderId: string }>();
-  return <Receipt key={orderId} orderId={orderId} />;
+  const { memberId } = useKiosk();
+  return <Receipt key={`${memberId}/${orderId}`} orderId={orderId} />;
 }
 
 function Receipt({ orderId }: { orderId: string }) {
@@ -75,17 +76,19 @@ function Receipt({ orderId }: { orderId: string }) {
         reading = false;
       }
     }
-    const focus = () => { void read(); };
+    const focus = () => { if (document.visibilityState === "visible") void read(); };
     void read();
     const timer = window.setInterval(() => {
       const status = cached.current?.order.status;
       if (document.visibilityState === "visible" && status && status !== "CANCELLED" && status !== "COMPLETED") void read();
     }, 15000);
     window.addEventListener("focus", focus);
+    document.addEventListener("visibilitychange", focus);
     return () => {
       active = false;
       window.clearInterval(timer);
       window.removeEventListener("focus", focus);
+      document.removeEventListener("visibilitychange", focus);
     };
   }, [memberId, orderId, attempt, refresh]);
 

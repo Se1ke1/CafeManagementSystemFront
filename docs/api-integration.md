@@ -6,7 +6,13 @@
 
 ## 직원 주문 보드 (2026-12-09)
 
-직원 로그인 후 `GET /api/manager/orders`로 접수·제조 중·제조 완료 주문을 읽는다. `PATCH /api/manager/orders/{id}/status`로 다음 단계로 이동하고, 접수 상태에서는 `POST /api/manager/orders/{id}/cancel`로 취소한다. 변경 요청은 CSRF 토큰과 현재 티켓의 `expectedVersion`을 보내며, HTTP 409를 받으면 보드를 다시 조회한다. 아래는 이 변경 전의 연동 기록이다.
+회원의 모의 결제가 승인되면 주문이 자동으로 접수된다. 직원 보드는 `GET /api/manager/orders`로 진행 중인 주문을 5초마다 읽고, 회원 영수증과 같은 주문번호 및 메뉴·수량·옵션을 표시한다. 직원이 `제조 시작 → 제조 완료 → 수령 완료`를 누르면 `PATCH /api/manager/orders/{id}/status`에 CSRF 토큰과 현재 티켓의 `expectedVersion`을 보낸다. Spring이 승인한 단계가 보드에 즉시 반영되며 수령 완료 티켓은 보드에서 빠진다.
+
+회원과 직원은 접수 단계에서만 주문을 취소할 수 있다. 제조가 시작된 뒤 취소하면 Spring은 HTTP 409를 반환한다. 회원의 **내 주문**과 **영수증**은 열려 있는 동안 진행 중인 주문을 15초마다 확인하며, 탭으로 돌아오면 즉시 갱신한다. 수령 완료 후에도 영수증에는 원래 품목·옵션·금액과 결제 승인이 남는다.
+
+명세에 있는 직원용 주문 상세 조회(`GET /app/manager/orders/{orderId}`)와 직원·회원용 주문 이벤트 스트림(`GET /app/manager/orders/stream`, `GET /app/users/orders/{orderId}/stream`)은 Spring에 아직 구현되지 않았다.
+
+아래는 이전 연동 기록이다.
 
 2026-12-04 4주차 재검토. 서버는 `feat/user-and-auth`의 `3734d90`에 로컬 주문 엔티티 3종과 `db/init_full.sql` 수정을 포함한 상태다. 프런트는 `main`의 `f4a4659`에 기존 프록시 수정을 적용한 작업 트리다. 고객용 `userapp`, 직원용 `staffapp`, 별도 키오스크 `my-app`을 검토했다. 요구사항 출처는 `20261204_팀프로젝트_4주차.md` 1~3절과 4절의 시스템 설명이다.
 

@@ -294,6 +294,17 @@ export const orderApi = {
     }
     throw new ApiError("INVALID_RESPONSE", "주문 목록 응답을 확인할 수 없습니다.");
   },
+  async recentHistory(memberId: Id, visibleCount: number): Promise<OrderHistory> {
+    const count = Math.max(20, visibleCount);
+    // Spring accepts at most 100 rows per request. Keep the rest of the user's loaded pages visible.
+    let page = await orderApi.history(memberId, undefined, Math.min(count, 100));
+    const items = [...page.items];
+    while (page.nextCursor && items.length < count) {
+      page = await orderApi.history(memberId, page.nextCursor, Math.min(count - items.length, 100));
+      items.push(...page.items);
+    }
+    return { items, nextCursor: page.nextCursor };
+  },
   async status(orderId: Id, memberId: Id): Promise<OrderState> {
     const data = await request<unknown>(`/api/users/orders/${encodeURIComponent(orderId)}/status`);
     await confirmCustomer(memberId);

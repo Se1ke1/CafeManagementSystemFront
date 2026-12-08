@@ -206,6 +206,20 @@ test("paginates the current member's order snapshots using the server cursor ver
   await assert.rejects(orderApi.history(oat.id), { code: "SESSION_CHANGED" });
 });
 
+test("refreshes all visible history rows after staff updates, retaining the next page cursor", async (t) => {
+  const rows = Array.from({ length: 103 }, (_, i) => ({
+    ...summary, id: "00000000-0000-4000-8000-" + String(i).padStart(12, "0"),
+    status: i === 100 ? "PREPARING" : "COMPLETED", version: i === 100 ? 2 : 4,
+  }));
+  t.mock.method(globalThis, "fetch", async (path) => {
+    if (path === "/api/me") return success(member);
+    if (path === "/api/users/orders?limit=100") return success({ items: rows.slice(0, 100), nextCursor: "page2" });
+    assert.equal(path, "/api/users/orders?cursor=page2&limit=2");
+    return success({ items: rows.slice(100, 102), nextCursor: "page3" });
+  });
+  assert.deepEqual(await orderApi.recentHistory(member.id, 102), { items: rows.slice(0, 102), nextCursor: "page3" });
+});
+
 test("uses the observed order version, member check and CSRF token for cancellation", async (t) => {
   const base = "/api/users/orders/" + purchased.id;
   const state = { orderId: purchased.id, orderNo: "A017", status: "RECEIVED", version: 1, updatedAt: instant, message: "접수" };

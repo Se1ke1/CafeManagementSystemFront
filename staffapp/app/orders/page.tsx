@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ApiError, staffApi } from "@/lib/api";
 import type { ChangeOrderStatus, KitchenTicket, OrderStatus } from "@/dto/kitchen";
-import { NEXT_LABEL, NEXT_STATUS, STATUS_LABEL } from "@/lib/order-board";
+import { applyKitchenState, NEXT_LABEL, NEXT_STATUS, STATUS_LABEL } from "@/lib/order-board";
 
 // 칸 구성: 접수 → 제조 중 → 제조 완료
 const COLUMNS: { status: OrderStatus; accent: string }[] = [
@@ -24,6 +24,7 @@ export default function OrderBoardPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [refreshCount, setRefreshCount] = useState(0);
   const action = useRef<AbortController | null>(null);
+  const boardRead = useRef<AbortController | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const error = loadError ?? actionError;
 
@@ -55,9 +56,14 @@ export default function OrderBoardPage() {
   useEffect(() => {
     if (!isStaff) return;
     const controller = new AbortController();
+    boardRead.current = controller;
     const { signal } = controller;
     let poll: ReturnType<typeof setTimeout>;
+    let loading = false;
     async function refresh() {
+      if (loading || signal.aborted) return;
+      loading = true;
+      clearTimeout(poll);
       try {
         const list = await staffApi.orders(signal);
         if (signal.aborted) return;
@@ -75,30 +81,41 @@ export default function OrderBoardPage() {
           return;
         }
         setLoadError(e instanceof ApiError ? e.message : "주문을 불러오지 못했어요. 서버 연결을 확인해 주세요.");
+      } finally {
+        loading = false;
       }
       poll = setTimeout(refresh, 5000);
     }
+    function refreshWhenVisible() {
+      if (document.visibilityState === "visible") void refresh();
+    }
     void refresh();
+    window.addEventListener("focus", refreshWhenVisible);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
     return () => {
       controller.abort();
+      boardRead.current = null;
       clearTimeout(poll);
+      window.removeEventListener("focus", refreshWhenVisible);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
   }, [isStaff, refreshCount, router]);
 
   async function update(order: KitchenTicket, status: ChangeOrderStatus["status"] | "CANCELLED") {
     if (action.current) return;
-    if (status === "CANCELLED" && !window.confirm(`주문 ID ${order.id.slice(-8)}를 취소할까요?`)) return;
+    if (status === "CANCELLED" && !window.confirm(`주문 번호 ${order.id.slice(-8)}를 취소할까요?`)) return;
     const controller = new AbortController();
     action.current = controller;
     setBusyId(order.id);
     setActionError(null);
     try {
       const expectedVersion = order.version;
-      if (status === "CANCELLED") {
-        await staffApi.cancel(order.id, { expectedVersion }, controller.signal);
-      } else {
-        await staffApi.changeStatus(order.id, { expectedVersion, status }, controller.signal);
-      }
+      const state = status === "CANCELLED"
+        ? await staffApi.cancel(order.id, { expectedVersion }, controller.signal)
+        : await staffApi.changeStatus(order.id, { expectedVersion, status }, controller.signal);
+      if (controller.signal.aborted) return;
+      boardRead.current?.abort();
+      setOrders((tickets) => tickets && applyKitchenState(tickets, state));
     } catch (e) {
       if (controller.signal.aborted) return;
       if (e instanceof ApiError && e.status === 401) {
@@ -189,7 +206,7 @@ export default function OrderBoardPage() {
                     >
                       <div className="flex items-start justify-between">
                         <div>
-                          <p className="text-lg font-medium text-[#4A5A52]">주문 ID</p>
+                          <p className="text-lg font-medium text-[#4A5A52]">주문 번호</p>
                           <p title={order.id} className="text-4xl font-extrabold tabular-nums">{order.id.slice(-8)}</p>
                         </div>
                         <p className={`text-lg font-bold tabular-nums ${late ? "text-[#A32D2D]" : "text-[#4A5A52]"}`}>
