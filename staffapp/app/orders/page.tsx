@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ApiError, staffApi } from "@/lib/api";
-import type { ChangeOrderStatus, KitchenTicket, OrderStatus } from "@/dto/kitchen";
-import { applyKitchenState, NEXT_LABEL, NEXT_STATUS, STATUS_LABEL } from "@/lib/order-board";
+import { ApiError, staffApi, watchKitchenOrders } from "@/lib/api";
+import type { KitchenTicket, OrderChanged, OrderStatus } from "@/dto/kitchen";
+import { applyKitchenState, STATUS_LABEL } from "@/lib/order-board";
+import { OrderActions, type UpdateOrder } from "./OrderActions";
+import { OrderDetailDialog } from "./OrderDetailDialog";
 
 // 칸 구성: 접수 → 제조 중 → 제조 완료
 const COLUMNS: { status: OrderStatus; accent: string }[] = [
@@ -22,11 +24,19 @@ export default function OrderBoardPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [refreshCount, setRefreshCount] = useState(0);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detailRevision, setDetailRevision] = useState(0);
   const action = useRef<AbortController | null>(null);
-  const boardRead = useRef<AbortController | null>(null);
+  const reloadBoard = useRef<(() => void) | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const error = loadError ?? actionError;
+  const refreshDetail = useEffectEvent((id?: string) => {
+    if (selectedId && (!id || selectedId === id)) setDetailRevision(n => n + 1);
+  });
+  const needsTicket = useEffectEvent((event: OrderChanged) => {
+    const ticket = orders?.find(order => order.id === event.orderId);
+    return !ticket || event.version > ticket.version;
+  });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -56,17 +66,18 @@ export default function OrderBoardPage() {
   useEffect(() => {
     if (!isStaff) return;
     const controller = new AbortController();
-    boardRead.current = controller;
     const { signal } = controller;
-    let poll: ReturnType<typeof setTimeout>;
+    let retry: ReturnType<typeof setTimeout>;
     let loading = false;
+    let queued = false;
     async function refresh() {
-      if (loading || signal.aborted) return;
+      if (signal.aborted) return;
+      if (loading) { queued = true; return; }
       loading = true;
-      clearTimeout(poll);
+      clearTimeout(retry);
       try {
         const list = await staffApi.orders(signal);
-        if (signal.aborted) return;
+        if (signal.aborted || queued) return;
         setOrders(list);
         setLoadError(null);
       } catch (e) {
@@ -77,31 +88,46 @@ export default function OrderBoardPage() {
         }
         if (e instanceof ApiError && (e.status === 403 || e.status === 404)) {
           setOrders(null);
+          setSelectedId(null);
           setLoadError("현재 서버에서 직원 주문 목록을 이용할 수 없어요.");
           return;
         }
         setLoadError(e instanceof ApiError ? e.message : "주문을 불러오지 못했어요. 서버 연결을 확인해 주세요.");
+        retry = setTimeout(refresh, 5000);
       } finally {
         loading = false;
+        if (queued && !signal.aborted) {
+          queued = false;
+          void refresh();
+        }
       }
-      poll = setTimeout(refresh, 5000);
+    }
+    function sync() {
+      refreshDetail();
+      void refresh();
     }
     function refreshWhenVisible() {
-      if (document.visibilityState === "visible") void refresh();
+      if (document.visibilityState === "visible") sync();
     }
+    reloadBoard.current = refresh;
+    const unsubscribe = watchKitchenOrders(sync, event => {
+      refreshDetail(event.orderId);
+      if (needsTicket(event)) void refresh();
+    });
     void refresh();
     window.addEventListener("focus", refreshWhenVisible);
     document.addEventListener("visibilitychange", refreshWhenVisible);
     return () => {
       controller.abort();
-      boardRead.current = null;
-      clearTimeout(poll);
+      reloadBoard.current = null;
+      unsubscribe();
+      clearTimeout(retry);
       window.removeEventListener("focus", refreshWhenVisible);
       document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
-  }, [isStaff, refreshCount, router]);
+  }, [isStaff, router]);
 
-  async function update(order: KitchenTicket, status: ChangeOrderStatus["status"] | "CANCELLED") {
+  const update: UpdateOrder = async (order, status) => {
     if (action.current) return;
     if (status === "CANCELLED" && !window.confirm(`주문 번호 ${order.id.slice(-8)}를 취소할까요?`)) return;
     const controller = new AbortController();
@@ -114,7 +140,6 @@ export default function OrderBoardPage() {
         ? await staffApi.cancel(order.id, { expectedVersion }, controller.signal)
         : await staffApi.changeStatus(order.id, { expectedVersion, status }, controller.signal);
       if (controller.signal.aborted) return;
-      boardRead.current?.abort();
       setOrders((tickets) => tickets && applyKitchenState(tickets, state));
     } catch (e) {
       if (controller.signal.aborted) return;
@@ -131,10 +156,11 @@ export default function OrderBoardPage() {
       action.current = null;
       if (!controller.signal.aborted) {
         setBusyId(null);
-        setRefreshCount((count) => count + 1);
+        reloadBoard.current?.();
+        if (selectedId === order.id) setDetailRevision(n => n + 1);
       }
     }
-  }
+  };
 
   async function logout() {
     try {
@@ -195,8 +221,6 @@ export default function OrderBoardPage() {
                 {list.map((order) => {
                   const minutes = Math.max(0, Math.floor((now - new Date(order.createdAt).getTime()) / 60000));
                   const late = minutes >= LATE_MINUTES;
-                  const busy = busyId === order.id;
-                  const next = NEXT_STATUS[order.status];
                   return (
                     <article
                       key={order.id}
@@ -226,27 +250,11 @@ export default function OrderBoardPage() {
                         ))}
                       </ul>
 
-                      {next && (
-                        <button
-                          type="button"
-                          onClick={() => update(order, next)}
-                          disabled={busyId !== null}
-                          className="min-h-[72px] rounded-[14px] bg-[#17201C] text-2xl font-bold text-[#F4EEE1] disabled:opacity-40"
-                        >
-                          {busy ? "처리 중..." : NEXT_LABEL[order.status]}
-                        </button>
-                      )}
-
-                      {order.status === "RECEIVED" && (
-                        <button
-                          type="button"
-                          onClick={() => update(order, "CANCELLED")}
-                          disabled={busyId !== null}
-                          className="rounded-[12px] border-2 border-[#A32D2D] py-3 text-lg font-bold text-[#A32D2D] disabled:opacity-40"
-                        >
-                          주문 취소
-                        </button>
-                      )}
+                      <button type="button" onClick={() => { setActionError(null); setSelectedId(order.id); }}
+                        className="rounded-xl border border-[#526259] px-5 py-3 text-lg font-bold">
+                        주문 상세
+                      </button>
+                      <OrderActions order={order} busyId={busyId} update={update} />
                     </article>
                   );
                 })}
@@ -259,6 +267,8 @@ export default function OrderBoardPage() {
           );
         })}
       </div>
+      {selectedId && <OrderDetailDialog key={selectedId} id={selectedId} revision={detailRevision} update={update}
+        busyId={busyId} onClose={() => setSelectedId(null)} actionError={actionError} />}
     </main>
   );
 }

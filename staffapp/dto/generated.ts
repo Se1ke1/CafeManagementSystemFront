@@ -436,6 +436,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/users/orders/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 로그인한 회원의 신규 주문 및 상태 변경 알림 */
+        get: operations["watchCustomerOrders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/users/orders/{orderId}": {
         parameters: {
             query?: never;
@@ -1988,6 +2005,20 @@ export interface components {
                 };
             };
         };
+        /** @description 회원 주문은 결제 시점의 상세를 반환한다. 결제 기록이 없는 기존 주방 주문은 저장된 티켓을 반환한다. */
+        KitchenOrderDetailSuccess: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    /** @constant */
+                    success: true;
+                    data: components["schemas"]["OrderDetail"] | components["schemas"]["KitchenTicket"];
+                    error: null;
+                };
+            };
+        };
         /** @description 성공. data의 스키마를 참조한다. */
         KitchenBoardSuccess: {
             headers: {
@@ -2761,6 +2792,27 @@ export interface operations {
             default: components["responses"]["Failure"];
         };
     };
+    watchCustomerOrders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 본인의 주문이 생성되거나 상태가 변경된 뒤 이벤트를 전달한다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            default: components["responses"]["Failure"];
+        };
+    };
     getCustomerOrder: {
         parameters: {
             query?: never;
@@ -3022,7 +3074,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            200: components["responses"]["OrderDetailSuccess"];
+            200: components["responses"]["KitchenOrderDetailSuccess"];
             404: components["responses"]["Failure"];
             default: components["responses"]["Failure"];
         };

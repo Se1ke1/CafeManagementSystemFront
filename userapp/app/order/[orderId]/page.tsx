@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { CustomerAccountControls } from "@/components/CustomerAccountControls";
 import { OrderPrices } from "@/components/OrderPrices";
-import type { OrderReceipt } from "@/dto/order";
+import type { OrderChanged, OrderReceipt } from "@/dto/order";
 import { ApiError, orderApi } from "@/lib/api";
 import { loadAttempt, storeAttempt } from "@/lib/checkout-attempt";
 import { useCustomerSession } from "@/lib/customer-session";
@@ -44,27 +44,43 @@ function Receipt({ orderId }: { orderId: string }) {
     if (!memberId) return;
     let active = true;
     let reading = false;
-    async function read() {
-      if (!memberId || !active || reading || sending.current) return;
+    let pending = false;
+    let failed = false;
+    async function read(change?: OrderChanged) {
+      if (!memberId || !active || sending.current) return;
+      if (change && cached.current && cached.current.order.version >= change.version) return;
+      if (reading) {
+        pending = true;
+        return;
+      }
       reading = true;
       const version = mutation.current;
       const current = () => active && mutation.current === version;
       try {
-        const state = await orderApi.status(orderId, memberId);
-        if (!current()) return;
-        if (cached.current?.order.version !== state.version) {
-          const receipt = await orderApi.receipt(orderId, memberId);
+        do {
+          pending = false;
+          const latest = change?.version ?? (await orderApi.status(orderId, memberId)).version;
           if (!current()) return;
-          cached.current = receipt;
-          setResult(receipt);
-          if (receipt.order.status !== "RECEIVED") setConfirming(false);
-          if (loadAttempt(memberId)?.orderId === receipt.order.id) storeAttempt(memberId, null);
-        }
+          if (!cached.current || cached.current.order.version < latest) {
+            const receipt = await orderApi.receipt(orderId, memberId);
+            if (!current()) return;
+            cached.current = receipt;
+            setResult(receipt);
+            if (receipt.order.status !== "RECEIVED") setConfirming(false);
+            if (loadAttempt(memberId)?.orderId === receipt.order.id) storeAttempt(memberId, null);
+            if (receipt.order.status === "COMPLETED" || receipt.order.status === "CANCELLED") stop();
+          }
+          // A second change during the fetch may already be newer than this receipt.
+          change = undefined;
+        } while (pending);
+        failed = false;
         setFailure(null);
       } catch (error) {
         if (!current()) return;
+        failed = true;
         const missing = error instanceof ApiError && error.status === 404;
         if (missing) {
+          stop();
           cached.current = null;
           setResult(null);
         }
@@ -76,19 +92,10 @@ function Receipt({ orderId }: { orderId: string }) {
         reading = false;
       }
     }
-    const focus = () => { if (document.visibilityState === "visible") void read(); };
-    void read();
-    const timer = window.setInterval(() => {
-      const status = cached.current?.order.status;
-      if (document.visibilityState === "visible" && status && status !== "CANCELLED" && status !== "COMPLETED") void read();
-    }, 15000);
-    window.addEventListener("focus", focus);
-    document.addEventListener("visibilitychange", focus);
+    const stop = orderApi.watch(orderId, change => { void read(change); }, () => failed);
     return () => {
       active = false;
-      window.clearInterval(timer);
-      window.removeEventListener("focus", focus);
-      document.removeEventListener("visibilitychange", focus);
+      stop();
     };
   }, [memberId, orderId, attempt, refresh]);
 

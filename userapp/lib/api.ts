@@ -7,7 +7,7 @@ import type {
   StatusResponse,
 } from "@/dto/legacy";
 import type {
-  CancelOrder, CreateOrder, OrderDetail, OrderHistory, OrderReceipt, OrderState, OrderStatus, OrderSummary, PaymentSelection,
+  CancelOrder, CreateOrder, OrderChanged, OrderDetail, OrderHistory, OrderReceipt, OrderState, OrderStatus, OrderSummary, PaymentSelection,
 } from "@/dto/order";
 
 export class ApiError extends Error {
@@ -282,6 +282,51 @@ function readOrderState(data: unknown, orderId: Id): OrderState {
 }
 
 export const orderApi = {
+  watch(orderId: Id | undefined, sync: (change?: OrderChanged) => void, needsRetry: () => boolean) {
+    const url = "/api/users/orders/" + (orderId ? encodeURIComponent(orderId) + "/" : "") + "stream";
+    let source: EventSource | undefined;
+    let stopped = false;
+    function connect() {
+      if (typeof EventSource === "undefined" || (source && source.readyState !== EventSource.CLOSED)) return;
+      const connection = new EventSource(url);
+      source = connection;
+      connection.addEventListener("open", () => {
+        // Re-read after subscribing: a transition may have committed during the initial read or disconnect.
+        if (!stopped && connection === source) sync();
+      });
+      connection.addEventListener("order-changed", event => {
+        if (stopped || connection !== source) return;
+        let value: unknown;
+        try { value = JSON.parse(event.data); } catch { return; }
+        if (!isObject(value) || !isUuid(value.orderId) || (orderId && value.orderId.toLowerCase() !== orderId.toLowerCase())
+          || typeof value.orderNo !== "string" || !value.orderNo || !isOrderStatus(value.status)
+          || !isNonnegativeInteger(value.version) || value.version < 1 || !isInstant(value.occurredAt)) return;
+        const { orderId: changedId, orderNo, status, version, occurredAt } = value;
+        sync({ orderId: changedId, orderNo, status, version, occurredAt });
+      });
+    }
+    function visible() {
+      if (document.visibilityState !== "visible") return;
+      connect();
+      sync();
+    }
+    connect();
+    queueMicrotask(() => { if (!stopped) sync(); });
+    const fallback = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      connect();
+      if (!source || source.readyState !== EventSource.OPEN || needsRetry()) sync();
+    }, 5000);
+    window.addEventListener("focus", visible);
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      stopped = true;
+      source?.close();
+      window.clearInterval(fallback);
+      window.removeEventListener("focus", visible);
+      document.removeEventListener("visibilitychange", visible);
+    };
+  },
   async history(memberId: Id, cursor?: string, limit?: number): Promise<OrderHistory> {
     const params = new URLSearchParams();
     if (cursor !== undefined) params.set("cursor", cursor);

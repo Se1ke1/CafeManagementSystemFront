@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { CatalogPrice } from "@/components/CatalogPrice";
 import { CustomerAccountControls } from "@/components/CustomerAccountControls";
-import type { OrderHistory } from "@/dto/order";
+import type { OrderChanged, OrderHistory } from "@/dto/order";
 import { ApiError, orderApi } from "@/lib/api";
 import { selectionKey } from "@/lib/cart";
 import { useCustomerSession } from "@/lib/customer-session";
@@ -38,28 +38,41 @@ function MemberOrders({ memberId }: { memberId: string }) {
   const t = useT();
   const [page, setPage] = useState<OrderHistory | null>(null);
   const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState<{ cursor?: string; visibleCount?: number } | null>(null);
+  const [failed, setFailed] = useState<{ cursor?: string } | null>(null);
+  const displayed = useRef<OrderHistory | null>(null);
   const sequence = useRef(0);
   const inFlight = useRef(false);
+  const refreshPending = useRef(false);
   const nextRequest = useCallback(() => ++sequence.current, []);
 
-  const load = useCallback(async (cursor?: string, visibleCount?: number, background = false) => {
-    if (background && inFlight.current) return;
+  const load = useCallback(async (cursor?: string, background = false) => {
+    // An event during "load more" must refresh the expanded list once that page is appended.
+    if (inFlight.current) {
+      refreshPending.current = true;
+      if (background) return;
+    }
     const request = nextRequest();
     inFlight.current = true;
     if (!background) setLoading(true);
     try {
-      const next = visibleCount === undefined
-        ? await orderApi.history(memberId, cursor)
-        : await orderApi.recentHistory(memberId, visibleCount);
-      if (sequence.current !== request) return;
-      setPage(previous => cursor && previous
-        ? { items: [...previous.items, ...next.items], nextCursor: next.nextCursor } : next);
+      do {
+        if (!cursor) refreshPending.current = false;
+        const previous = displayed.current;
+        const next = !cursor && previous
+          ? await orderApi.recentHistory(memberId, previous.items.length)
+          : await orderApi.history(memberId, cursor);
+        if (sequence.current !== request) return;
+        displayed.current = cursor && previous
+          ? { items: [...previous.items, ...next.items], nextCursor: next.nextCursor } : next;
+        setPage(displayed.current);
+        cursor = undefined;
+      } while (refreshPending.current);
       setFailed(null);
     } catch (cause) {
       if (sequence.current !== request) return;
-      setFailed({ cursor, visibleCount });
+      setFailed({ cursor });
       if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
+        displayed.current = null;
         setPage(null);
         void refresh().catch(() => {});
       }
@@ -71,27 +84,24 @@ function MemberOrders({ memberId }: { memberId: string }) {
     }
   }, [memberId, nextRequest, refresh]);
 
-  const refreshVisible = useEffectEvent((onlyActive: boolean) => {
-    if (document.visibilityState !== "visible") return;
-    if (onlyActive && !page?.items.some(order => order.status !== "COMPLETED" && order.status !== "CANCELLED")) return;
-    void load(undefined, page?.items.length, true);
+  const sync = useEffectEvent((change?: OrderChanged) => {
+    if (change) {
+      const current = displayed.current?.items.find(item => item.id === change.orderId);
+      if (current && current.version >= change.version) return;
+    }
+    void load(undefined, true);
   });
+  const needsRetry = useEffectEvent(() => failed !== null);
 
   useEffect(() => {
-    let active = true;
-    void Promise.resolve().then(() => { if (active) void load(); });
-    const reload = () => refreshVisible(false);
-    const timer = window.setInterval(() => refreshVisible(true), 15000);
-    window.addEventListener("focus", reload);
-    document.addEventListener("visibilitychange", reload);
+    const stop = orderApi.watch(undefined, change => sync(change), () => needsRetry());
     return () => {
-      active = false;
+      stop();
       nextRequest();
-      window.clearInterval(timer);
-      window.removeEventListener("focus", reload);
-      document.removeEventListener("visibilitychange", reload);
+      inFlight.current = false;
+      refreshPending.current = false;
     };
-  }, [load, nextRequest]);
+  }, [memberId, nextRequest]);
 
   return <>
     {page?.items.length === 0 && <p>{ko ? "주문 이력이 없어요." : "No orders yet."}</p>}
@@ -125,7 +135,7 @@ function MemberOrders({ memberId }: { memberId: string }) {
     {loading && <p role="status">{t("loading")}</p>}
     {failed && <p role="alert">{t("orderLoadFailed")}</p>}
     {!loading && (failed || page?.nextCursor) && (
-      <button onClick={() => failed ? void load(failed.cursor, failed.visibleCount) : void load(page?.nextCursor ?? undefined)} className="rounded-xl border border-line px-5 py-3">
+      <button onClick={() => void load(failed ? failed.cursor : page?.nextCursor ?? undefined)} className="rounded-xl border border-line px-5 py-3">
         {failed ? t("retry") : ko ? "더 보기" : "Load more"}
       </button>
     )}

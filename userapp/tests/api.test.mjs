@@ -3,6 +3,56 @@ import test from "node:test";
 import { authApi, cartApi, menuApi, orderApi } from "../lib/api.ts";
 
 const success = (data) => Response.json({ success: true, data, error: null });
+
+test("member order streams resync on open, handle valid changes in hidden tabs and close with the page", async t => {
+  const orderId = "00000000-0000-4000-8000-000000000010";
+  const event = { orderId, orderNo: "00000010", version: 2, status: "PREPARING", occurredAt: "2026-12-09T01:02:03Z" };
+  const connections = [];
+  class Source extends EventTarget {
+    static OPEN = 1;
+    static CLOSED = 2;
+    readyState = 0;
+    constructor(url) { super(); this.url = url; connections.push(this); }
+    close() { this.readyState = Source.CLOSED; }
+  }
+  const tab = new EventTarget();
+  const doc = new EventTarget();
+  doc.visibilityState = "hidden";
+  let tick;
+  tab.setInterval = fn => { tick = fn; return 1; };
+  tab.clearInterval = () => { tick = null; };
+  for (const [key, value] of Object.entries({ EventSource: Source, window: tab, document: doc })) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    t.after(() => { if (original) Object.defineProperty(globalThis, key, original); else delete globalThis[key]; });
+  }
+  const updates = [];
+  const stop = orderApi.watch(orderId, change => updates.push(change), () => false);
+  await Promise.resolve();
+  const [source] = connections;
+  assert.equal(source.url, "/api/users/orders/" + orderId + "/stream");
+  source.readyState = Source.OPEN;
+  source.dispatchEvent(new Event("open"));
+  const send = data => source.dispatchEvent(new MessageEvent("order-changed", { data }));
+  send('not JSON');
+  send(JSON.stringify({ ...event, orderId: "00000000-0000-4000-8000-000000000099" }));
+  send(JSON.stringify({ ...event, version: 0 }));
+  send(JSON.stringify(event));
+  assert.deepEqual(updates, [undefined, undefined, event]);
+  doc.visibilityState = "visible";
+  tick();
+  assert.equal(updates.length, 3);
+  source.close();
+  tick();
+  assert.equal(connections.length, 2);
+  assert.equal(updates.length, 4);
+  stop();
+  assert.equal(connections[1].readyState, Source.CLOSED);
+  assert.equal(tick, null);
+  const stopHistory = orderApi.watch(undefined, () => {}, () => false);
+  assert.equal(connections.at(-1).url, "/api/users/orders/stream");
+  stopHistory();
+});
 const coffeeId = "00000000-0000-4000-8000-000000000005";
 const espressoId = "00000000-0000-4000-8000-000000000006";
 const latte = {

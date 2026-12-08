@@ -1,6 +1,6 @@
 import type { Account, CsrfToken, CurrentAccount, LoginRequest } from "@/dto/auth";
 import type { ApiResponse } from "@/dto/http";
-import type { CancelOrder, ChangeOrderStatus, KitchenBoard, KitchenOrderState, KitchenTicket } from "@/dto/kitchen";
+import type { CancelOrder, ChangeOrderStatus, KitchenBoard, KitchenOrderDetail, KitchenOrderState, KitchenTicket, OrderChanged } from "@/dto/kitchen";
 
 const ORDER_PATH = "/api/manager/orders";
 
@@ -50,8 +50,44 @@ export const staffApi = {
   logout: () => write("/api/logout", "POST").then(readData<null>),
 
   orders,
+  detail: (id: string, signal: AbortSignal) =>
+    request(`${ORDER_PATH}/${encodeURIComponent(id)}`, { signal }).then(readData<KitchenOrderDetail>),
   changeStatus: (id: string, body: ChangeOrderStatus, signal: AbortSignal) =>
     write(`${ORDER_PATH}/${id}/status`, "PATCH", body, signal).then(readData<KitchenOrderState>),
   cancel: (id: string, body: CancelOrder, signal: AbortSignal) =>
     write(`${ORDER_PATH}/${id}/cancel`, "POST", body, signal).then(readData<KitchenOrderState>),
 };
+
+export function watchKitchenOrders(sync: () => void, changed: (event: OrderChanged) => void) {
+  let stream: EventSource | undefined;
+  function connect() {
+    if (typeof EventSource === "undefined") return;
+    stream = new EventSource(`${ORDER_PATH}/stream`);
+    // A fresh snapshot also covers changes missed before connecting or during a reconnect.
+    stream.onopen = sync;
+    stream.addEventListener("order-changed", (message: MessageEvent<string>) => {
+      let event: OrderChanged;
+      try {
+        event = JSON.parse(message.data);
+      } catch {
+        sync();
+        return;
+      }
+      if (typeof event?.orderId === "string" && Number.isSafeInteger(event.version) && event.version > 0) {
+        changed(event);
+      } else {
+        sync();
+      }
+    });
+  }
+  connect();
+  const fallback = window.setInterval(() => {
+    if (stream && stream.readyState === EventSource.OPEN) return;
+    sync();
+    if (stream && stream.readyState === EventSource.CLOSED) connect();
+  }, 5000);
+  return () => {
+    window.clearInterval(fallback);
+    stream?.close();
+  };
+}
