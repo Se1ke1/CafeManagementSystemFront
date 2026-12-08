@@ -36,6 +36,7 @@ test("maps card and mobile payment selections and restricts receipt login return
     assert.deepEqual(paymentSelection(provider), { method: "MOBILE_PAY", provider });
   }
   assert.equal(customerReturnPath("/order/" + id), "/order/" + id);
+  assert.equal(customerReturnPath("/orders"), "/orders");
   for (const path of ["/order/A017", "/order/", "//outside.test", "/order/" + id + "/.."]) {
     assert.equal(customerReturnPath(path), "/order-type");
   }

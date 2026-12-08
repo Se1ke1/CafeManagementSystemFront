@@ -6,7 +6,9 @@ import type {
   Order,
   StatusResponse,
 } from "@/dto/legacy";
-import type { CreateOrder, OrderDetail, OrderReceipt, PaymentSelection } from "@/dto/order";
+import type {
+  CancelOrder, CreateOrder, OrderDetail, OrderHistory, OrderReceipt, OrderState, OrderStatus, OrderSummary, PaymentSelection,
+} from "@/dto/order";
 
 export class ApiError extends Error {
   readonly code: string;
@@ -246,22 +248,65 @@ function isPaymentSelection(value: unknown): value is PaymentSelection {
     || (value.method === "MOBILE_PAY" && (value.provider === "KAKAO_PAY" || value.provider === "TOSS_PAY")));
 }
 
+function isOrderStatus(value: unknown): value is OrderStatus {
+  return value === "RECEIVED" || value === "PREPARING" || value === "READY" || value === "COMPLETED" || value === "CANCELLED";
+}
+
+function isOrderSummary(value: unknown): value is OrderSummary {
+  return isObject(value) && isUuid(value.id) && typeof value.orderNo === "string" && value.orderNo.length > 0
+    && (value.orderType === "DINE_IN" || value.orderType === "TAKE_OUT")
+    && isOrderStatus(value.status) && isNonnegativeInteger(value.version) && value.version >= 1
+    && isInstant(value.createdAt) && isInstant(value.updatedAt)
+    && Array.isArray(value.items) && value.items.length > 0 && value.items.every(isPricedLine)
+    && isNonnegativeInteger(value.totalBaseAmount) && isNonnegativeInteger(value.totalSellAmount);
+}
+
 function isOrderDetail(value: unknown): value is OrderDetail {
   if (!isObject(value) || !isObject(value.payment)) return false;
   const payment = value.payment;
-  return isUuid(value.id) && typeof value.orderNo === "string" && value.orderNo.length > 0
-    && (value.orderType === "DINE_IN" || value.orderType === "TAKE_OUT")
-    && ["RECEIVED", "PREPARING", "READY", "COMPLETED", "CANCELLED"].includes(String(value.status))
-    && isNonnegativeInteger(value.version) && isInstant(value.createdAt) && isInstant(value.updatedAt)
-    && Array.isArray(value.items) && value.items.length > 0 && value.items.every(isPricedLine)
-    && isNonnegativeInteger(value.totalBaseAmount) && isNonnegativeInteger(value.totalSellAmount)
-    && ["ORDER_NUMBER", "KAKAO_ALIMTALK", "SMS"].includes(String(value.notificationChannel))
+  return ["ORDER_NUMBER", "KAKAO_ALIMTALK", "SMS"].includes(String(value.notificationChannel)) && isOrderSummary(value)
     && isUuid(payment.id) && isPaymentSelection(payment.selection) && payment.amount === value.totalSellAmount
     && isInstant(payment.paidAt) && ((payment.status === "PAID" && payment.refundedAt === null)
       || (payment.status === "REFUNDED" && isInstant(payment.refundedAt)));
 }
 
+function readOrderState(data: unknown, orderId: Id): OrderState {
+  if (isObject(data) && isUuid(data.orderId) && data.orderId.toLowerCase() === orderId.toLowerCase()
+      && typeof data.orderNo === "string" && data.orderNo.length > 0 && isOrderStatus(data.status)
+      && isNonnegativeInteger(data.version) && data.version >= 1 && isInstant(data.updatedAt)
+      && typeof data.message === "string") {
+    const { orderId, orderNo, status, version, updatedAt, message } = data;
+    return { orderId, orderNo, status, version, updatedAt, message };
+  }
+  throw new ApiError("INVALID_RESPONSE", "주문 상태 응답을 확인할 수 없습니다.");
+}
+
 export const orderApi = {
+  async history(memberId: Id, cursor?: string, limit?: number): Promise<OrderHistory> {
+    const params = new URLSearchParams();
+    if (cursor !== undefined) params.set("cursor", cursor);
+    if (limit !== undefined) params.set("limit", String(limit));
+    const data = await request<unknown>("/api/users/orders" + (params.size ? "?" + params.toString() : ""));
+    await confirmCustomer(memberId);
+    if (isObject(data) && Array.isArray(data.items) && data.items.every(isOrderSummary)
+        && (data.nextCursor === null || (typeof data.nextCursor === "string" && data.nextCursor.length > 0))) {
+      return { items: data.items, nextCursor: data.nextCursor };
+    }
+    throw new ApiError("INVALID_RESPONSE", "주문 목록 응답을 확인할 수 없습니다.");
+  },
+  async status(orderId: Id, memberId: Id): Promise<OrderState> {
+    const data = await request<unknown>(`/api/users/orders/${encodeURIComponent(orderId)}/status`);
+    await confirmCustomer(memberId);
+    return readOrderState(data, orderId);
+  },
+  async cancelMember(orderId: Id, body: CancelOrder, memberId: Id): Promise<OrderState> {
+    const data = await request<unknown>(`/api/users/orders/${encodeURIComponent(orderId)}/cancel`, {
+      method: "POST", body: JSON.stringify(body),
+    }, memberId);
+    const state = readOrderState(data, orderId);
+    if (state.status !== "CANCELLED") throw new ApiError("INVALID_RESPONSE", "주문 취소 결과를 확인할 수 없습니다.");
+    return state;
+  },
   async create(body: CreateOrder, key: string, memberId: Id): Promise<OrderDetail> {
     const data = await request<unknown>("/api/users/orders", {
       method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify(body),

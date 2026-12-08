@@ -19,7 +19,7 @@ export function paymentSelection(choice: PaymentChoice): PaymentSelection {
 }
 
 export function customerReturnPath(path: string | null) {
-  if (path === "/checkout" || path === "/menu") return path;
+  if (path === "/checkout" || path === "/menu" || path === "/orders") return path;
   if (path && /^\/order\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(path)) return path;
   return "/order-type";
 }

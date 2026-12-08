@@ -33,6 +33,9 @@ export function CustomerAccountControls() {
   return <nav aria-label={ko ? "회원 계정" : "Account"} className="flex flex-wrap items-center justify-center gap-4">
     {account && account.role !== "GUEST" ? <>
       <span>{account.name}</span>
+      {account.role === "USER" && pathname !== "/orders" && (
+        <Link href="/orders" className="font-bold underline underline-offset-4">{ko ? "내 주문" : "My orders"}</Link>
+      )}
       <button onClick={signOut} disabled={pending || status === "saving"} className="text-latte underline disabled:opacity-50">{ko ? "로그아웃" : "Sign out"}</button>
       {failure && <span role="alert" className="text-clay">{failure}</span>}
     </> : <>

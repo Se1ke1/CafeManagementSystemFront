@@ -174,14 +174,65 @@ const snapshot = {
   selectedOptions: [{ groupId: milk.id, groupName: "Milk", optionItemId: oat.id,
     optionItemName: "Oat", basePrice: 500, sellPrice: 300 }],
 };
-const purchased = {
+const summary = {
   id: latte.id, orderNo: "A017", status: "RECEIVED", orderType: "TAKE_OUT", version: 1,
   createdAt: instant, updatedAt: instant, items: [snapshot], totalBaseAmount: 11000, totalSellAmount: 9600,
+};
+const purchased = {
+  ...summary,
   payment: { id: oat.id, status: "PAID", selection: payment, amount: 9600, paidAt: instant, refundedAt: null },
   notificationChannel: "ORDER_NUMBER",
 };
 const receipt = { receiptId: espressoId, issuedAt: instant, order: purchased };
 const member = { id: coffeeId, role: "USER", name: "회원", username: "user" };
+
+test("paginates the current member's order snapshots using the server cursor verbatim", async (t) => {
+  const cursor = "2026-12-04T05:11:00.001Z+cursor/=";
+  let page = { items: [summary], nextCursor: cursor };
+  const paths = [];
+  t.mock.method(globalThis, "fetch", async (path, init) => {
+    assert.equal(init.credentials, "same-origin");
+    if (path === "/api/me") return success(member);
+    paths.push(path);
+    return success(page);
+  });
+  assert.deepEqual(await orderApi.history(member.id), page);
+  page = { items: [], nextCursor: null };
+  assert.deepEqual(await orderApi.history(member.id, cursor, 20), page);
+  assert.deepEqual(paths, ["/api/users/orders", "/api/users/orders?" + new URLSearchParams({ cursor, limit: "20" })]);
+  page = { items: [{ ...summary, version: 0 }], nextCursor: null };
+  await assert.rejects(orderApi.history(member.id), { code: "INVALID_RESPONSE" });
+  page = { items: [], nextCursor: null };
+  await assert.rejects(orderApi.history(oat.id), { code: "SESSION_CHANGED" });
+});
+
+test("uses the observed order version, member check and CSRF token for cancellation", async (t) => {
+  const base = "/api/users/orders/" + purchased.id;
+  const state = { orderId: purchased.id, orderNo: "A017", status: "RECEIVED", version: 1, updatedAt: instant, message: "접수" };
+  const cancelled = { ...state, status: "CANCELLED", version: 2, message: "취소 완료" };
+  const body = { expectedVersion: 1, reason: "메뉴 변경" };
+  const calls = [];
+  let result = state;
+  t.mock.method(globalThis, "fetch", async (path, init) => {
+    calls.push(path);
+    if (path === "/api/csrf") return success({ headerName: "X-CSRF-TOKEN", token: "sample" });
+    if (path === "/api/me") return success(member);
+    if (path === base + "/status") return success(result);
+    assert.equal(path, base + "/cancel");
+    assert.equal(init.method, "POST");
+    assert.equal(init.headers.get("X-CSRF-TOKEN"), "sample");
+    assert.deepEqual(JSON.parse(init.body), body);
+    return success(cancelled);
+  });
+  assert.deepEqual(await orderApi.status(purchased.id, member.id), state);
+  assert.deepEqual(await orderApi.cancelMember(purchased.id, body, member.id), cancelled);
+  assert.deepEqual(calls, [base + "/status", "/api/me", "/api/csrf", "/api/me", base + "/cancel"]);
+  result = { ...state, orderId: oat.id };
+  await assert.rejects(orderApi.status(purchased.id, member.id), { code: "INVALID_RESPONSE" });
+  calls.length = 0;
+  await assert.rejects(orderApi.cancelMember(purchased.id, body, oat.id), { code: "SESSION_CHANGED" });
+  assert.deepEqual(calls, ["/api/csrf", "/api/me"]);
+});
 
 test("places the quoted order with the same body and idempotency key on retry", async (t) => {
   const payload = { quoteId: oat.id, orderType: "TAKE_OUT", payment, notification: { channel: "ORDER_NUMBER" } };
