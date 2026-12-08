@@ -1,5 +1,13 @@
 # Spring Boot API 연동 현황
 
+## 고객 메뉴 조회 (2026-12-09)
+
+`userapp`은 `GET /api/category`에서 받은 UUID로 `GET /api/menu?categoryId=…`를 호출한다. 전체 탭은 `GET /api/menu`, 인기 탭은 `GET /api/menu/popular?limit=5`, 상품 선택은 `GET /api/menu/{menuId}`를 사용한다. 상세의 `optionGroups[].items[]`에서 필수·복수 선택 여부와 선택지별 두 가격을 읽는다. 품절은 표시하고 숨김은 조회에서 제외한다. 별도 키오스크 `my-app`에는 이 변경을 적용하지 않았다. [메뉴 DTO](../userapp/dto/catalog.ts) · [로컬 예시 카탈로그](../../CafeManagementSystem/db/samples/catalog-local.sql)
+
+## 직원 주문 보드 (2026-12-09)
+
+직원 로그인 후 `GET /api/manager/orders`로 접수·제조 중·제조 완료 주문을 읽는다. `PATCH /api/manager/orders/{id}/status`로 다음 단계로 이동하고, 접수 상태에서는 `POST /api/manager/orders/{id}/cancel`로 취소한다. 변경 요청은 CSRF 토큰과 현재 티켓의 `expectedVersion`을 보내며, HTTP 409를 받으면 보드를 다시 조회한다. 아래는 이 변경 전의 연동 기록이다.
+
 2026-12-04 4주차 재검토. 서버는 `feat/user-and-auth`의 `3734d90`에 로컬 주문 엔티티 3종과 `db/init_full.sql` 수정을 포함한 상태다. 프런트는 `main`의 `f4a4659`에 기존 프록시 수정을 적용한 작업 트리다. 고객용 `userapp`, 직원용 `staffapp`, 별도 키오스크 `my-app`을 검토했다. 요구사항 출처는 `20261204_팀프로젝트_4주차.md` 1~3절과 4절의 시스템 설명이다.
 
 ## 이번 검증에서 달라진 점

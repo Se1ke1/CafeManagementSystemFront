@@ -1,9 +1,8 @@
 import type { Account, CsrfToken, CurrentAccount, LoginRequest } from "@/dto/auth";
 import type { ApiResponse } from "@/dto/http";
-import type { LegacyStaffOrder, LegacyStatusUpdate } from "@/dto/legacy-orders";
+import type { CancelOrder, ChangeOrderStatus, KitchenBoard, KitchenOrderState, KitchenTicket } from "@/dto/kitchen";
 
-// 주문 컨트롤러가 구현될 때까지 기존 직원 화면의 경로를 유지합니다.
-const ORDER_PATH = "/api/staff/orders";
+const ORDER_PATH = "/api/manager/orders";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -26,15 +25,23 @@ async function readData<T>(res: Response): Promise<T> {
   return envelope.data;
 }
 
-async function write(path: string, method: "POST" | "PATCH", body?: object): Promise<Response> {
-  const csrf = await request("/api/csrf").then(readData<CsrfToken>);
+async function write(path: string, method: "POST" | "PATCH", body?: object, signal?: AbortSignal): Promise<Response> {
+  const csrf = await request("/api/csrf", { signal }).then(readData<CsrfToken>);
   const headers = new Headers({ [csrf.headerName]: csrf.token });
   if (body !== undefined) headers.set("Content-Type", "application/json");
-  return request(path, { method, headers, body: JSON.stringify(body) });
+  return request(path, { method, headers, body: JSON.stringify(body), signal });
 }
 
-async function finishLegacyOrderAction(res: Response): Promise<void> {
-  if (res.status !== 204) await readData(res);
+async function orders(signal: AbortSignal): Promise<KitchenTicket[]> {
+  const tickets = new Map<string, KitchenTicket>();
+  const params = new URLSearchParams({ limit: "100" });
+  let page: KitchenBoard;
+  do {
+    page = await request(`${ORDER_PATH}?${params}`, { signal }).then(readData<KitchenBoard>);
+    for (const ticket of page.items) tickets.set(ticket.id, ticket);
+    if (page.nextCursor !== null) params.set("cursor", page.nextCursor);
+  } while (page.nextCursor !== null);
+  return Array.from(tickets.values());
 }
 
 export const staffApi = {
@@ -42,9 +49,9 @@ export const staffApi = {
   me: (signal?: AbortSignal) => request("/api/me", { signal }).then(readData<CurrentAccount>),
   logout: () => write("/api/logout", "POST").then(readData<null>),
 
-  orders: (signal?: AbortSignal) => request(ORDER_PATH, { signal }).then(readData<LegacyStaffOrder[]>),
-  changeStatus: (id: LegacyStaffOrder["id"], body: LegacyStatusUpdate) =>
-    write(`${ORDER_PATH}/${id}/status`, "PATCH", body).then(finishLegacyOrderAction),
-  cancel: (id: LegacyStaffOrder["id"]) =>
-    write(`${ORDER_PATH}/${id}/cancel`, "POST").then(finishLegacyOrderAction),
+  orders,
+  changeStatus: (id: string, body: ChangeOrderStatus, signal: AbortSignal) =>
+    write(`${ORDER_PATH}/${id}/status`, "PATCH", body, signal).then(readData<KitchenOrderState>),
+  cancel: (id: string, body: CancelOrder, signal: AbortSignal) =>
+    write(`${ORDER_PATH}/${id}/cancel`, "POST", body, signal).then(readData<KitchenOrderState>),
 };

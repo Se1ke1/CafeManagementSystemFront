@@ -1414,8 +1414,26 @@ export interface components {
             nextCursor: string | null;
         };
         KitchenBoard: {
-            items: components["schemas"]["OrderDetail"][];
+            items: components["schemas"]["KitchenTicket"][];
             nextCursor: string | null;
+        };
+        KitchenTicket: {
+            id: components["schemas"]["Id"];
+            createdAt: components["schemas"]["Instant"];
+            status: components["schemas"]["OrderStatus"];
+            version: number;
+            totalSellAmount: components["schemas"]["Money"];
+            items: {
+                menuName: string;
+                quantity: number;
+                optionSummary: string | null;
+            }[];
+        };
+        KitchenOrderState: {
+            orderId: components["schemas"]["Id"];
+            status: components["schemas"]["OrderStatus"];
+            version: number;
+            updatedAt: components["schemas"]["Instant"];
         };
         /**
          * @example {
@@ -1910,6 +1928,20 @@ export interface components {
                     /** @constant */
                     success: true;
                     data: components["schemas"]["OrderDetail"];
+                    error: null;
+                };
+            };
+        };
+        /** @description 저장한 주방 주문 상태와 버전 */
+        KitchenOrderStateSuccess: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    /** @constant */
+                    success: true;
+                    data: components["schemas"]["KitchenOrderState"];
                     error: null;
                 };
             };
@@ -3012,7 +3044,7 @@ export interface operations {
             };
         };
         responses: {
-            200: components["responses"]["OrderStateSuccess"];
+            200: components["responses"]["KitchenOrderStateSuccess"];
             404: components["responses"]["Failure"];
             409: components["responses"]["Failure"];
             default: components["responses"]["Failure"];
@@ -3037,7 +3069,7 @@ export interface operations {
             };
         };
         responses: {
-            200: components["responses"]["OrderStateSuccess"];
+            200: components["responses"]["KitchenOrderStateSuccess"];
             404: components["responses"]["Failure"];
             409: components["responses"]["Failure"];
             default: components["responses"]["Failure"];

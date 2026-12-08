@@ -1,11 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ApiError, staffApi } from "@/lib/api";
-import type { OrderStatus } from "@/dto/kitchen";
-import type { LegacyStaffOrder } from "@/dto/legacy-orders";
-import { NEXT_LABEL, NEXT_STATUS, ORDER_TYPE_LABEL, STATUS_LABEL } from "@/lib/order-board";
+import type { ChangeOrderStatus, KitchenTicket, OrderStatus } from "@/dto/kitchen";
+import { NEXT_LABEL, NEXT_STATUS, STATUS_LABEL } from "@/lib/order-board";
 
 // 칸 구성: 접수 → 제조 중 → 제조 완료
 const COLUMNS: { status: OrderStatus; accent: string }[] = [
@@ -19,42 +18,18 @@ const LATE_MINUTES = 10; // 이 시간이 지나면 티켓을 붉게 표시
 export default function OrderBoardPage() {
   const router = useRouter();
   const [isStaff, setIsStaff] = useState(false);
-  const [orders, setOrders] = useState<LegacyStaffOrder[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busyId, setBusyId] = useState<number | null>(null);
+  const [orders, setOrders] = useState<KitchenTicket[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [refreshCount, setRefreshCount] = useState(0);
+  const action = useRef<AbortController | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const error = loadError ?? actionError;
 
-  const load = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const list = await staffApi.orders(signal);
-      if (signal?.aborted) return false;
-      setOrders(list);
-      setError(null);
-    } catch (e) {
-      if (signal?.aborted) return false;
-      if (e instanceof ApiError && e.status === 401) {
-        router.replace("/login");
-        return false;
-      }
-      if (e instanceof ApiError && (e.status === 403 || e.status === 404)) {
-        setOrders(null);
-        setError("현재 서버에서 직원 주문 목록을 이용할 수 없어요.");
-        return false;
-      }
-      setError(e instanceof ApiError ? e.message : "주문을 불러오지 못했어요. 서버 연결을 확인해 주세요.");
-    }
-    return true;
-  }, [router]);
-
-  // 로그인 확인 + 5초마다 주문 새로고침
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    let poll: ReturnType<typeof setTimeout>;
-    async function refresh() {
-      const keepPolling = await load(signal);
-      if (keepPolling && !signal.aborted) poll = setTimeout(refresh, 5000);
-    }
     async function checkSession() {
       try {
         const { role } = await staffApi.me(signal);
@@ -64,44 +39,83 @@ export default function OrderBoardPage() {
           return;
         }
         setIsStaff(true);
-        await refresh();
       } catch (e) {
-        if (!signal.aborted) setError(e instanceof ApiError ? e.message : "로그인 상태를 확인할 수 없어요.");
+        if (!signal.aborted) setLoadError(e instanceof ApiError ? e.message : "로그인 상태를 확인할 수 없어요.");
       }
     }
     void checkSession();
     const clock = setInterval(() => setNow(Date.now()), 30000);
     return () => {
       controller.abort();
-      clearTimeout(poll);
+      action.current?.abort();
       clearInterval(clock);
     };
-  }, [load, router]);
+  }, [router]);
 
-  async function advance(order: LegacyStaffOrder) {
-    const next = NEXT_STATUS[order.status];
-    if (!next) return;
-    setBusyId(order.id);
-    try {
-      await staffApi.changeStatus(order.id, { status: next });
-      await load();
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : "상태를 바꾸지 못했어요. 다시 눌러 주세요.");
-    } finally {
-      setBusyId(null);
+  useEffect(() => {
+    if (!isStaff) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let poll: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      try {
+        const list = await staffApi.orders(signal);
+        if (signal.aborted) return;
+        setOrders(list);
+        setLoadError(null);
+      } catch (e) {
+        if (signal.aborted) return;
+        if (e instanceof ApiError && e.status === 401) {
+          router.replace("/login");
+          return;
+        }
+        if (e instanceof ApiError && (e.status === 403 || e.status === 404)) {
+          setOrders(null);
+          setLoadError("현재 서버에서 직원 주문 목록을 이용할 수 없어요.");
+          return;
+        }
+        setLoadError(e instanceof ApiError ? e.message : "주문을 불러오지 못했어요. 서버 연결을 확인해 주세요.");
+      }
+      poll = setTimeout(refresh, 5000);
     }
-  }
+    void refresh();
+    return () => {
+      controller.abort();
+      clearTimeout(poll);
+    };
+  }, [isStaff, refreshCount, router]);
 
-  async function cancel(order: LegacyStaffOrder) {
-    if (!window.confirm(`${order.orderNo} 주문을 취소할까요?`)) return;
+  async function update(order: KitchenTicket, status: ChangeOrderStatus["status"] | "CANCELLED") {
+    if (action.current) return;
+    if (status === "CANCELLED" && !window.confirm(`주문 ID ${order.id.slice(-8)}를 취소할까요?`)) return;
+    const controller = new AbortController();
+    action.current = controller;
     setBusyId(order.id);
+    setActionError(null);
     try {
-      await staffApi.cancel(order.id);
-      await load();
+      const expectedVersion = order.version;
+      if (status === "CANCELLED") {
+        await staffApi.cancel(order.id, { expectedVersion }, controller.signal);
+      } else {
+        await staffApi.changeStatus(order.id, { expectedVersion, status }, controller.signal);
+      }
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "취소하지 못했어요. 다시 시도해 주세요.");
+      if (controller.signal.aborted) return;
+      if (e instanceof ApiError && e.status === 401) {
+        router.replace("/login");
+        return;
+      }
+      if (e instanceof ApiError && e.status === 409) {
+        setActionError("주문 상태가 이미 바뀌었어요. 목록에서 현재 상태를 확인해 주세요.");
+      } else {
+        setActionError(e instanceof ApiError ? e.message : "주문을 변경하지 못했어요. 다시 시도해 주세요.");
+      }
     } finally {
-      setBusyId(null);
+      action.current = null;
+      if (!controller.signal.aborted) {
+        setBusyId(null);
+        setRefreshCount((count) => count + 1);
+      }
     }
   }
 
@@ -110,7 +124,7 @@ export default function OrderBoardPage() {
       await staffApi.logout();
       router.replace("/login");
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "로그아웃하지 못했어요. 서버 연결을 확인해 주세요.");
+      setActionError(e instanceof ApiError ? e.message : "로그아웃하지 못했어요. 서버 연결을 확인해 주세요.");
     }
   }
 
@@ -122,7 +136,7 @@ export default function OrderBoardPage() {
     );
   }
 
-  const activeCount = orders?.filter((o) => o.status !== "COMPLETED" && o.status !== "CANCELLED").length;
+  const activeCount = orders?.length;
 
   return (
     <main className="flex min-h-screen flex-col gap-5 bg-[#17201C] p-6 text-[#F4EEE1]">
@@ -140,8 +154,9 @@ export default function OrderBoardPage() {
         </button>
       </header>
 
+      {orders === null && !error && <p role="status">주문 목록을 불러오고 있어요.</p>}
       {error && (
-        <p className="rounded-[12px] bg-[#D4664F] px-5 py-3 text-lg font-medium text-[#1C1510]">
+        <p role="alert" className="rounded-[12px] bg-[#D4664F] px-5 py-3 text-lg font-medium text-[#1C1510]">
           {error}
         </p>
       )}
@@ -161,9 +176,10 @@ export default function OrderBoardPage() {
 
               <div className="flex flex-col gap-4 overflow-y-auto">
                 {list.map((order) => {
-                  const minutes = Math.floor((now - new Date(order.createdAt).getTime()) / 60000);
+                  const minutes = Math.max(0, Math.floor((now - new Date(order.createdAt).getTime()) / 60000));
                   const late = minutes >= LATE_MINUTES;
                   const busy = busyId === order.id;
+                  const next = NEXT_STATUS[order.status];
                   return (
                     <article
                       key={order.id}
@@ -173,10 +189,8 @@ export default function OrderBoardPage() {
                     >
                       <div className="flex items-start justify-between">
                         <div>
-                          <p className="text-4xl font-extrabold tabular-nums">{order.orderNo}</p>
-                          <p className="mt-1 text-lg font-medium text-[#4A5A52]">
-                            {ORDER_TYPE_LABEL[order.orderType]}
-                          </p>
+                          <p className="text-lg font-medium text-[#4A5A52]">주문 ID</p>
+                          <p title={order.id} className="text-4xl font-extrabold tabular-nums">{order.id.slice(-8)}</p>
                         </div>
                         <p className={`text-lg font-bold tabular-nums ${late ? "text-[#A32D2D]" : "text-[#4A5A52]"}`}>
                           {minutes}분 전
@@ -195,11 +209,11 @@ export default function OrderBoardPage() {
                         ))}
                       </ul>
 
-                      {NEXT_STATUS[order.status] && (
+                      {next && (
                         <button
                           type="button"
-                          onClick={() => advance(order)}
-                          disabled={busy}
+                          onClick={() => update(order, next)}
+                          disabled={busyId !== null}
                           className="min-h-[72px] rounded-[14px] bg-[#17201C] text-2xl font-bold text-[#F4EEE1] disabled:opacity-40"
                         >
                           {busy ? "처리 중..." : NEXT_LABEL[order.status]}
@@ -209,8 +223,8 @@ export default function OrderBoardPage() {
                       {order.status === "RECEIVED" && (
                         <button
                           type="button"
-                          onClick={() => cancel(order)}
-                          disabled={busy}
+                          onClick={() => update(order, "CANCELLED")}
+                          disabled={busyId !== null}
                           className="rounded-[12px] border-2 border-[#A32D2D] py-3 text-lg font-bold text-[#A32D2D] disabled:opacity-40"
                         >
                           주문 취소

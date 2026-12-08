@@ -1,4 +1,4 @@
-import type { OrderStatus, OrderType } from "@/dto/kitchen";
+import type { ChangeOrderStatus, OrderStatus } from "@/dto/kitchen";
 
 export const STATUS_LABEL: Record<OrderStatus, string> = {
   RECEIVED: "접수",
@@ -8,13 +8,8 @@ export const STATUS_LABEL: Record<OrderStatus, string> = {
   CANCELLED: "취소",
 };
 
-export const ORDER_TYPE_LABEL: Record<OrderType, string> = {
-  DINE_IN: "매장",
-  TAKE_OUT: "포장",
-};
-
 // 다음 단계로 넘어갈 때 상태
-export const NEXT_STATUS: Partial<Record<OrderStatus, OrderStatus>> = {
+export const NEXT_STATUS: Partial<Record<OrderStatus, ChangeOrderStatus["status"]>> = {
   RECEIVED: "PREPARING",
   PREPARING: "READY",
   READY: "COMPLETED",
