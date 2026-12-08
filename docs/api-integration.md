@@ -1,5 +1,17 @@
 # Spring Boot API 연동 현황
 
+## 키오스크 회원 주문 (2026-12-09)
+
+`my-app`은 기존 고객 계정으로 `POST /api/users/login`을 호출하고 `GET /api/me`에서 회원 UUID를 확인한다. 회원 주문의 견적과 결제 요청에 `X-Expected-Member-Id`를 보내므로 세션이 만료되거나 다른 고객으로 바뀌면 Spring이 처리를 중단한다. 단말은 자체 장바구니로 주문해 userapp에 저장된 회원 장바구니를 보존한다.
+
+승인된 주문은 staffapp의 **주문 보드**에 접수된다. 티켓의 **주문 상세**를 열면 userapp의 **내 주문**과 같은 주문번호를 확인할 수 있다. userapp은 `GET /api/users/orders/{orderId}/receipt`, 키오스크는 `GET /api/kiosk/orders/{orderId}/receipt`로 같은 영수증을 읽는다. 단말에서 **처음으로**를 눌러 이용을 마친 뒤에도 회원은 웹에서 다시 로그인해 조회할 수 있다.
+
+## 키오스크 비회원 주문 (2026-12-09)
+
+`my-app`은 공개 카탈로그에서 받은 메뉴·옵션 UUID로 `POST /api/orders/quote`에 견적을 요청한다. 모의 결제는 견적 ID와 `Idempotency-Key`로 `POST /api/kiosk/orders`를 호출한다. 승인된 주문은 직원 보드에 접수되고, 주문 상태와 영수증은 `/api/kiosk/orders/{orderId}/stream`의 변경 이벤트를 받아 다시 조회한다. 단말의 **처음으로**는 Spring 세션을 종료하고 장바구니와 결제 재시도 정보를 비운다.
+
+이전 단말 모델의 숫자 ID·단일 가격·현금 결제 선택은 Spring 계약과 차이가 있었다. 단말은 UUID·상품별 정가와 판매가·옵션별 금액을 사용하고, 결제는 체크카드·신용카드·간편결제로 전송한다. 영수증은 서버 가격과 결제 당시 품목을 사용한다. [키오스크 DTO](../my-app/dto/kiosk.ts)
+
 ## 고객 메뉴 조회 (2026-12-09)
 
 `userapp`은 `GET /api/category`에서 받은 UUID로 `GET /api/menu?categoryId=…`를 호출한다. 전체 탭은 `GET /api/menu`, 인기 탭은 `GET /api/menu/popular?limit=5`, 상품 선택은 `GET /api/menu/{menuId}`를 사용한다. 상세의 `optionGroups[].items[]`에서 필수·복수 선택 여부와 선택지별 두 가격을 읽는다. 품절은 표시하고 숨김은 조회에서 제외한다. 별도 키오스크 `my-app`에는 이 변경을 적용하지 않았다. [메뉴 DTO](../userapp/dto/catalog.ts) · [로컬 예시 카탈로그](../../CafeManagementSystem/db/samples/catalog-local.sql)

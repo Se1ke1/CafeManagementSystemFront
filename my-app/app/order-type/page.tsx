@@ -1,7 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import type { OrderType } from "@/lib/menu";
+import { useState } from "react";
+import { MemberLogin } from "@/components/MemberLogin";
+import { useEndVisit } from "@/components/EndVisitButton";
+import type { OrderType } from "@/dto/kiosk";
 import { useKiosk } from "@/lib/store";
 import { useT } from "@/lib/useT";
 
@@ -9,7 +12,9 @@ import { useT } from "@/lib/useT";
 export default function OrderTypePage() {
   const router = useRouter();
   const t = useT();
-  const { setOrderType } = useKiosk();
+  const { setOrderType, member } = useKiosk();
+  const [signingIn, setSigningIn] = useState(false);
+  const { finish, ending, endError } = useEndVisit();
 
   function choose(type: OrderType) {
     setOrderType(type);
@@ -18,26 +23,31 @@ export default function OrderTypePage() {
 
   return (
     <main className="mx-auto flex min-h-screen max-w-3xl flex-col gap-8 p-10">
-      <button type="button" onClick={() => router.push("/")} className="self-start text-latte">
+      {!signingIn && <button type="button" disabled={ending} onClick={finish} className="self-start text-latte">
         {t.back}
-      </button>
+      </button>}
+      {endError && <p role="alert">{endError}</p>}
       <h1 className="font-display text-4xl">{t.chooseOrderType}</h1>
-      <div className="grid flex-1 grid-cols-2 gap-6">
-        <button
-          type="button"
-          onClick={() => choose("DINE_IN")}
-          className="rounded-[24px] bg-forest font-display text-4xl text-cream"
-        >
-          {t.dineIn}
-        </button>
-        <button
-          type="button"
-          onClick={() => choose("TAKE_OUT")}
-          className="rounded-[24px] bg-wheat font-display text-4xl text-forest"
-        >
-          {t.takeOut}
-        </button>
-      </div>
+      {signingIn ? (
+        <MemberLogin onSuccess={() => setSigningIn(false)} onCancel={() => setSigningIn(false)} />
+      ) : (
+        <>
+          {member ? <p role="status">{t.memberOrder} · {member.name}</p> : (
+            <button type="button" disabled={ending} onClick={() => setSigningIn(true)}
+              className="self-start rounded-xl border border-forest px-6 py-3">{t.memberLogin}</button>
+          )}
+          <div className="grid flex-1 grid-cols-2 gap-6">
+            <button type="button" disabled={ending} onClick={() => choose("DINE_IN")}
+              className="rounded-[24px] bg-forest font-display text-4xl text-cream">
+              {t.dineIn}
+            </button>
+            <button type="button" disabled={ending} onClick={() => choose("TAKE_OUT")}
+              className="rounded-[24px] bg-wheat font-display text-4xl text-forest">
+              {t.takeOut}
+            </button>
+          </div>
+        </>
+      )}
     </main>
   );
 }

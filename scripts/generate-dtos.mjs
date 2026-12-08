@@ -26,7 +26,7 @@ const ast = await openapiTS(schema, {
 const header = "// Generated from the Spring OpenAPI contract. Refresh with npm run dto:generate.\n";
 const output = header + astToString(ast).replaceAll("\r\n", "\n");
 
-for (const app of ["userapp", "staffapp"]) {
+for (const app of ["userapp", "staffapp", "my-app"]) {
   const directory = new URL(`../${app}/dto/`, import.meta.url);
   const target = new URL("generated.ts", directory);
   if (values.check) {

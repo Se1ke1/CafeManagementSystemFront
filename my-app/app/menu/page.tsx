@@ -1,12 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { menuApi } from "@/lib/api";
-import type { Category, MenuSummary } from "@/lib/menu";
+import type { Category, MenuSummary } from "@/dto/kiosk";
 import { useKiosk } from "@/lib/store";
 import { useT } from "@/lib/useT";
+import { CartSummary } from "@/components/CartSummary";
 import { ItemModal } from "@/components/ItemModal";
+import { EndVisitButton } from "@/components/EndVisitButton";
 
 // 카드 위에 올리는 색 블록 (순서대로 돌아가며 사용)
 const SWATCHES = ["bg-wheat", "bg-sage", "bg-butter", "bg-sand"];
@@ -15,63 +17,47 @@ const SWATCHES = ["bg-wheat", "bg-sage", "bg-butter", "bg-sand"];
 export default function MenuPage() {
   const router = useRouter();
   const t = useT();
-  const { orderType } = useKiosk();
+  const { orderType, ready, member } = useKiosk();
 
   const [categories, setCategories] = useState<Category[]>([]);
-  const [categoryId, setCategoryId] = useState<number | null>(null);
+  const [categoryId, setCategoryId] = useState<string | null>(null);
   const [menus, setMenus] = useState<MenuSummary[]>([]);
   const [popular, setPopular] = useState<MenuSummary[]>([]);
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [categoryError, setCategoryError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // 주문 방식을 아직 고르지 않았으면 첫 화면으로
   useEffect(() => {
-    if (!orderType) router.replace("/order-type");
-  }, [orderType, router]);
-
-  // 카테고리는 한 번만 불러옴
-  useEffect(() => {
-    menuApi
-      .categories()
-      .then((list) => {
-        setCategories(list);
-        setCategoryError(null);
-      })
-      .catch((e) => setCategoryError(e instanceof Error ? e.message : t.menuLoadFail));
-  }, [t]);
-
-  const loadMenus = useCallback(async () => {
-    try {
-      setMenus(await menuApi.menus(categoryId ?? undefined));
-      setPopular(await menuApi.popular());
-      setError(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : t.menuLoadFail);
-    }
-  }, [categoryId, t]);
+    if (ready && !orderType) router.replace("/order-type");
+  }, [orderType, ready, router]);
 
   useEffect(() => {
-    loadMenus();
-  }, [loadMenus]);
-
-  // 서버에서 메뉴가 바뀌면 다시 불러옴 (SSE)
-  const reloadRef = useRef(loadMenus);
-  reloadRef.current = loadMenus;
-
-  useEffect(() => {
-    const es = new EventSource(menuApi.streamUrl());
-    es.addEventListener("changed", () => {
-      reloadRef.current();
+    const controller = new AbortController();
+    menuApi.categories(controller.signal).then(setCategories).catch(error => {
+      if (!controller.signal.aborted) setCategoryError(error.message);
     });
-    return () => es.close();
+    return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    Promise.all([menuApi.menus(categoryId, signal), categoryId ? [] : menuApi.popular(signal)]).then(([list, best]) => {
+      if (signal.aborted) return;
+      setMenus(list);
+      setPopular(best);
+      setError(null);
+    }).catch(error => { if (!signal.aborted) setError(error.message); });
+    return () => controller.abort();
+  }, [categoryId]);
 
   return (
     <main className="mx-auto grid min-h-screen max-w-6xl grid-cols-[minmax(0,1fr)_320px] gap-6 p-6">
       <section className="flex flex-col gap-5">
         <header className="flex items-end justify-between">
           <h1 className="font-display text-4xl">{t.menuTitle}</h1>
+          {member && <div className="text-right">{t.memberOrder} · {member.name}<EndVisitButton /></div>}
           <span className="rounded-full bg-forest px-5 py-2 text-cream">
             {orderType === "TAKE_OUT" ? t.takeOut : t.dineIn}
           </span>
@@ -82,7 +68,7 @@ export default function MenuPage() {
           {categories.map((c) => (
             <CategoryChip
               key={c.id}
-              label={c.name}
+              label={c.categoryName}
               active={categoryId === c.id}
               onClick={() => setCategoryId(c.id)}
             />
@@ -105,7 +91,7 @@ export default function MenuPage() {
       <CartSummary />
 
       {selectedId !== null && (
-        <ItemModal menuId={selectedId} onClose={() => setSelectedId(null)} />
+        <ItemModal key={selectedId} menuId={selectedId} onClose={() => setSelectedId(null)} />
       )}
     </main>
   );
@@ -134,7 +120,7 @@ function CategoryChip({
   );
 }
 
-function MenuGrid({ items, onPick }: { items: MenuSummary[]; onPick: (id: number) => void }) {
+function MenuGrid({ items, onPick }: { items: MenuSummary[]; onPick: (id: string) => void }) {
   const t = useT();
 
   return (
@@ -143,78 +129,17 @@ function MenuGrid({ items, onPick }: { items: MenuSummary[]; onPick: (id: number
         <button
           key={m.id}
           type="button"
-          disabled={m.soldOut}
+          disabled={m.status !== "ON_SALE"}
           onClick={() => onPick(m.id)}
           className="flex flex-col gap-3 rounded-[20px] bg-cream p-4 text-left disabled:opacity-60"
         >
           <div className={`h-16 rounded-[14px] ${SWATCHES[i % SWATCHES.length]}`} />
           <div>
             <p className="text-lg font-medium">{m.name}</p>
-            <p className="text-latte">{m.soldOut ? t.soldOut : t.formatWon(m.price)}</p>
+            <p className="text-latte">{m.status !== "ON_SALE" ? t.soldOut : t.formatWon(m.sellPrice)}</p>
           </div>
         </button>
       ))}
     </div>
-  );
-}
-
-// 장바구니: 담은 메뉴, 수량 조절, 합계, 결제 이동 (언어에 따라 문구 변경)
-function CartSummary() {
-  const router = useRouter();
-  const t = useT();
-  const { lines, cartTotal, changeQty, removeLine } = useKiosk();
-  const isEmpty = lines.length === 0;
-
-  return (
-    <aside className="flex min-h-[70vh] flex-col gap-4 rounded-[20px] bg-cream p-5">
-      <p className="font-display text-xl">{t.cart}</p>
-
-      {isEmpty ? (
-        <p className="py-10 text-center text-latte">{t.cartEmpty}</p>
-      ) : (
-        <ul className="flex flex-1 flex-col gap-4 overflow-y-auto">
-          {lines.map((line) => (
-            <li key={line.key} className="flex flex-col gap-2 border-b border-sand pb-4">
-              <div className="flex justify-between gap-2">
-                <div>
-                  <p className="font-medium">{line.name}</p>
-                  {line.optionText && <p className="text-sm text-latte">{line.optionText}</p>}
-                </div>
-                <button type="button" onClick={() => removeLine(line.key)} className="text-sm text-clay">
-                  {t.delete}
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <button type="button" onClick={() => changeQty(line.key, -1)} className="h-9 w-9 rounded-full border border-sand">
-                    −
-                  </button>
-                  <span className="w-6 text-center font-medium">{line.qty}</span>
-                  <button type="button" onClick={() => changeQty(line.key, 1)} className="h-9 w-9 rounded-full border border-sand">
-                    +
-                  </button>
-                </div>
-                <span className="font-medium">{t.formatWon(line.unitPrice * line.qty)}</span>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <div className="flex items-baseline justify-between border-t border-sand pt-4">
-        <span className="text-latte">{t.total}</span>
-        <span className="text-2xl font-medium">{t.formatWon(cartTotal)}</span>
-      </div>
-
-      <button
-        type="button"
-        onClick={() => router.push("/checkout")}
-        disabled={isEmpty}
-        className="rounded-[14px] bg-forest py-4 text-lg text-cream disabled:opacity-40"
-      >
-        {t.checkout}
-      </button>
-    </aside>
   );
 }

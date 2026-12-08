@@ -2077,6 +2077,8 @@ export interface components {
         };
     };
     parameters: {
+        /** @description 키오스크에서 회원으로 시작한 주문에 로그인 당시 고객 UUID를 보낸다. 실제 로그인 세션이 그 회원과 일치해야 하며, 만료되거나 계정이 바뀌면 401 SESSION_ENDED를 반환한다. 비회원은 생략한다. */
+        ExpectedMemberId: string;
         /** @description Spring 기본 헤더명. 실제 명칭과 값은 같은 세션의 GET /csrf 응답 data.headerName, data.token을 사용한다. */
         CsrfHeader: string;
         /** @description 결제 시도당 한 개. 네트워크 재시도는 같은 키로 보낸다. */
@@ -2728,6 +2730,8 @@ export interface operations {
             header: {
                 /** @description Spring 기본 헤더명. 실제 명칭과 값은 같은 세션의 GET /csrf 응답 data.headerName, data.token을 사용한다. */
                 "X-CSRF-TOKEN": components["parameters"]["CsrfHeader"];
+                /** @description 키오스크에서 회원으로 시작한 주문에 로그인 당시 고객 UUID를 보낸다. 실제 로그인 세션이 그 회원과 일치해야 하며, 만료되거나 계정이 바뀌면 401 SESSION_ENDED를 반환한다. 비회원은 생략한다. */
+                "X-Expected-Member-Id"?: components["parameters"]["ExpectedMemberId"];
             };
             path?: never;
             cookie?: never;
@@ -2740,6 +2744,7 @@ export interface operations {
         responses: {
             200: components["responses"]["PriceQuoteSuccess"];
             400: components["responses"]["Failure"];
+            401: components["responses"]["Failure"];
             403: components["responses"]["Failure"];
             409: components["responses"]["Failure"];
             422: components["responses"]["Failure"];
@@ -2773,6 +2778,8 @@ export interface operations {
                 "X-CSRF-TOKEN": components["parameters"]["CsrfHeader"];
                 /** @description 결제 시도당 한 개. 네트워크 재시도는 같은 키로 보낸다. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description 키오스크에서 회원으로 시작한 주문에 로그인 당시 고객 UUID를 보낸다. 실제 로그인 세션이 그 회원과 일치해야 하며, 만료되거나 계정이 바뀌면 401 SESSION_ENDED를 반환한다. 비회원은 생략한다. */
+                "X-Expected-Member-Id"?: components["parameters"]["ExpectedMemberId"];
             };
             path?: never;
             cookie?: never;
@@ -2922,6 +2929,8 @@ export interface operations {
                 "X-CSRF-TOKEN": components["parameters"]["CsrfHeader"];
                 /** @description 결제 시도당 한 개. 네트워크 재시도는 같은 키로 보낸다. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /** @description 키오스크에서 회원으로 시작한 주문에 로그인 당시 고객 UUID를 보낸다. 실제 로그인 세션이 그 회원과 일치해야 하며, 만료되거나 계정이 바뀌면 401 SESSION_ENDED를 반환한다. 비회원은 생략한다. */
+                "X-Expected-Member-Id"?: components["parameters"]["ExpectedMemberId"];
             };
             path?: never;
             cookie?: never;

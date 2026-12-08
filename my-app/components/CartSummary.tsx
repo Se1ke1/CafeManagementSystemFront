@@ -36,7 +36,7 @@ export function CartSummary() {
                     −
                   </button>
                   <span className="w-6 text-center font-medium">{line.qty}</span>
-                  <button type="button" onClick={() => changeQty(line.key, 1)} className="h-9 w-9 rounded-full border border-sand">
+                  <button type="button" onClick={() => changeQty(line.key, 1)} disabled={line.qty >= 99} className="h-9 w-9 rounded-full border border-sand">
                     +
                   </button>
                 </div>

@@ -1,16 +1,17 @@
 # 카페 관리 시스템 프론트엔드
 
-고객용 화면과 직원용 화면을 각각 독립적인 Next.js·TypeScript 앱으로 실행합니다. 두 앱은 하나의 Spring Boot 서버를 공유합니다.
+고객용 화면, 매장 키오스크와 직원용 화면을 각각 독립적인 Next.js·TypeScript 앱으로 실행합니다. 세 앱은 하나의 Spring Boot 서버를 공유합니다.
 
 | 앱 | 폴더 | 개발 주소 |
 | --- | --- | --- |
 | 고객용 주문 화면 | [userapp](./userapp/) | http://localhost:3000 |
 | 직원용 관리 화면 | [staffapp](./staffapp/) | http://localhost:3001 |
+| 매장 키오스크 | [my-app](./my-app/) | http://127.0.0.1:3002 |
 
 ## 시작하기
 
-1. Node.js 24 LTS와 npm을 준비합니다. Volta를 사용하면 각 앱 폴더에서 Node.js 24.17.0을 자동으로 선택합니다. 별도 서버 저장소에서 Spring Boot를 18080번 포트로 실행합니다. 기본 로컬 프로필로 시작하면 RDS 계정 발급 전에도 연동할 수 있습니다.
-2. 이 저장소의 `userapp`과 `staffapp` 폴더에 터미널을 하나씩 열고 각각 실행합니다.
+1. Node.js 24 LTS와 npm을 준비합니다. Volta를 사용하면 각 앱 폴더에서 Node.js 24.17.0을 자동으로 선택합니다. 별도 서버 저장소에서 Spring Boot를 18080번 포트로 실행합니다. RDS 계정 발급 전에는 `local` 프로필로 연동할 수 있습니다.
+2. 사용할 앱의 폴더에 터미널을 열고 각각 실행합니다. 키오스크는 먼저 Spring과 같은 기기 키를 설정합니다. [키오스크 연결 설정](./my-app/README.md)
 
    ```sh
    npm ci
@@ -25,7 +26,7 @@
 
 ## Spring 계약에서 DTO 갱신하기
 
-`userapp/dto/`와 `staffapp/dto/`는 각 앱이 사용하는 API 타입을 업무별로 제공합니다. 두 앱의 `generated.ts`는 백엔드의 `docs/api-contract.openapi.yaml`에서 함께 생성합니다. 생성 파일을 저장소에 포함하므로 각 앱을 단독으로 빌드할 때는 백엔드 저장소나 생성 도구가 필요하지 않습니다.
+`userapp/dto/`, `staffapp/dto/`, `my-app/dto/`는 각 앱이 사용하는 API 타입을 업무별로 제공합니다. 각 앱의 `generated.ts`는 백엔드의 `docs/api-contract.openapi.yaml`에서 함께 생성합니다. 생성 파일을 저장소에 포함하므로 각 앱을 단독으로 빌드할 때는 백엔드 저장소나 생성 도구가 필요하지 않습니다.
 
 백엔드와 프론트엔드를 같은 상위 폴더에 체크아웃한 뒤, 프론트엔드 **루트**에서 실행합니다.
 

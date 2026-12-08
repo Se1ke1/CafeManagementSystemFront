@@ -2,16 +2,16 @@
 
 import { useEffect, useState } from "react";
 import { menuApi } from "@/lib/api";
-import type { MenuDetail, OptionGroupDto } from "@/lib/menu";
+import type { MenuDetail, OptionGroup } from "@/dto/kiosk";
 import { useKiosk } from "@/lib/store";
 import { useT } from "@/lib/useT";
 
 // 옵션 선택 팝업 (CUS-06~08). 필수 옵션을 안 고르면 담지 않습니다.
-export function ItemModal({ menuId, onClose }: { menuId: number; onClose: () => void }) {
+export function ItemModal({ menuId, onClose }: { menuId: string; onClose: () => void }) {
   const t = useT();
   const { addToCart } = useKiosk();
   const [detail, setDetail] = useState<MenuDetail | null>(null);
-  const [selected, setSelected] = useState<Record<number, number[]>>({});
+  const [selected, setSelected] = useState<Record<string, string[]>>({});
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -21,7 +21,7 @@ export function ItemModal({ menuId, onClose }: { menuId: number; onClose: () => 
       .catch(() => setError(t.menuLoadFail));
   }, [menuId, t]);
 
-  function toggle(group: OptionGroupDto, itemId: number) {
+  function toggle(group: OptionGroup, itemId: string) {
     setSelected((prev) => {
       const current = prev[group.id] ?? [];
       if (group.multiple) {
@@ -44,7 +44,7 @@ export function ItemModal({ menuId, onClose }: { menuId: number; onClose: () => 
   }
 
   function add() {
-    if (!detail) return;
+    if (!detail || detail.status !== "ON_SALE") return;
     const missing = detail.optionGroups.some(
       (g) => g.required && !(selected[g.id]?.length > 0),
     );
@@ -53,25 +53,25 @@ export function ItemModal({ menuId, onClose }: { menuId: number; onClose: () => 
       return;
     }
     const items = chosenItems();
-    const extra = items.reduce((sum, i) => sum + i.extraPrice, 0);
+    const extra = items.reduce((sum, i) => sum + i.sellPrice, 0);
     addToCart({
       menuId: detail.id,
       name: detail.name,
       optionIds: items.map((i) => i.id),
       optionText: items.map((i) => i.name).join(", "),
-      unitPrice: detail.price + extra,
+      unitPrice: detail.sellPrice + extra,
     });
     onClose();
   }
 
-  const total = detail ? detail.price + chosenItems().reduce((s, i) => s + i.extraPrice, 0) : 0;
+  const total = detail ? detail.sellPrice + chosenItems().reduce((s, i) => s + i.sellPrice, 0) : 0;
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-forest/40 p-4"
       onClick={onClose}
     >
-      <div
+      <div role="dialog" aria-modal="true" aria-label={detail?.name ?? t.loading}
         className="w-full max-w-xl rounded-[24px] bg-cream p-6"
         onClick={(e) => e.stopPropagation()}
       >
@@ -110,7 +110,7 @@ export function ItemModal({ menuId, onClose }: { menuId: number; onClose: () => 
                           }`}
                         >
                           {item.name}
-                          {item.extraPrice > 0 && ` (+${t.formatWon(item.extraPrice)})`}
+                          {item.sellPrice !== 0 && ` (${item.sellPrice > 0 ? "+" : ""}${t.formatWon(item.sellPrice)})`}
                         </button>
                       );
                     })}
@@ -124,6 +124,7 @@ export function ItemModal({ menuId, onClose }: { menuId: number; onClose: () => 
             <button
               type="button"
               onClick={add}
+              disabled={detail.status !== "ON_SALE"}
               className="mt-6 w-full rounded-[14px] bg-forest py-4 text-lg text-cream"
             >
               {t.addToCart} · {t.formatWon(total)}

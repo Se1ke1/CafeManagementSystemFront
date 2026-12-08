@@ -1,95 +1,129 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useState } from "react";
-import type { CartItemRequest, Lang } from "./menu";
+import { createContext, Fragment, useCallback, useContext, useEffect, useRef, useState } from "react";
+import type { Lang } from "./menu";
+import type { Customer, LoginRequest, OrderType } from "../dto/kiosk";
+import { ApiError, authApi, orderApi } from "./api";
+import { clearVisit, loadAttempt, restoreVisit, startVisit, turnoverKey, visitKey } from "./visit";
 
 export interface CartLine {
   key: string;
-  menuId: number;
+  menuId: string;
   name: string;
-  optionIds: number[];
-  optionText: string; // 예: "라지 · 아이스"
-  unitPrice: number; // 옵션 포함 단가 (화면 표시용, 최종 금액은 서버가 다시 계산)
+  optionIds: string[];
+  optionText: string;
+  unitPrice: number;
   qty: number;
 }
-
-interface KioskValue {
-  lang: Lang;
-  setLang: (lang: Lang) => void;
-  orderType: "DINE_IN" | "TAKE_OUT" | null;
-  setOrderType: (type: "DINE_IN" | "TAKE_OUT") => void;
-  lines: CartLine[];
-  cartCount: number;
+type Member = Pick<Customer, "id" | "name" | "username">;
+type Visit = { lang: Lang; orderType: OrderType | null; lines: CartLine[]; member: Member | null };
+const empty: Visit = { lang: "ko", orderType: null, lines: [], member: null };
+interface KioskValue extends Visit {
+  ready: boolean;
+  newVisit: (lang?: Lang) => Promise<void>;
+  login: (credentials: LoginRequest) => Promise<void>;
+  setOrderType: (type: OrderType) => void;
   cartTotal: number;
-  addToCart: (item: Omit<CartLine, "key" | "qty">) => void;
-  changeQty: (key: string, qty: number) => void;
+  addToCart: (line: Omit<CartLine, "key" | "qty">) => void;
+  changeQty: (key: string, delta: number) => void;
   removeLine: (key: string) => void;
   clearCart: () => void;
-  toRequestItems: () => CartItemRequest[];
 }
-
 const KioskContext = createContext<KioskValue | null>(null);
 
 export function KioskProvider({ children }: { children: React.ReactNode }) {
-  const [lang, setLang] = useState<Lang>("ko");
-  const [orderType, setOrderType] = useState<"DINE_IN" | "TAKE_OUT" | null>(null);
-  const [lines, setLines] = useState<CartLine[]>([]);
-
-  const addToCart = useCallback((item: Omit<CartLine, "key" | "qty">) => {
-    const key = `${item.menuId}|${[...item.optionIds].sort().join(",")}`;
-    setLines((prev) => {
-      const found = prev.find((l) => l.key === key);
-      if (found) return prev.map((l) => (l.key === key ? { ...l, qty: l.qty + 1 } : l));
-      return [...prev, { ...item, key, qty: 1 }];
-    });
-  }, []);
-
-  const changeQty = useCallback((key: string, qty: number) => {
-    if (qty <= 0) {
-      setLines((prev) => prev.filter((l) => l.key !== key));
-      return;
+  const [visit, setVisit] = useState<Visit>(empty);
+  const [generation, setGeneration] = useState<string | null>(null);
+  const documentGeneration = useRef<string | null>(null);
+  const ready = generation !== null;
+  useEffect(() => {
+    let active = true;
+    let invalidated = false;
+    function checkGeneration() {
+      if (invalidated) return false;
+      const restored = restoreVisit(documentGeneration.current);
+      if (restored.stale) {
+        invalidated = true;
+        document.documentElement.style.visibility = "hidden";
+        window.location.replace("/");
+        return false;
+      }
+      documentGeneration.current = restored.generation;
+      document.documentElement.style.visibility = "";
+      return true;
     }
-    setLines((prev) => prev.map((l) => (l.key === key ? { ...l, qty } : l)));
+    queueMicrotask(() => {
+      if (!active || !checkGeneration()) return;
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(visitKey) ?? "null") as Visit | null;
+        if (saved && Array.isArray(saved.lines) && (saved.lang === "ko" || saved.lang === "en")) setVisit({ ...empty, ...saved });
+      } catch { clearVisit(); }
+      setGeneration(documentGeneration.current);
+    });
+    const changed = (event: StorageEvent) => {
+      if (event.key === turnoverKey) checkGeneration();
+    };
+    // Hide a cached document before navigation so the previous visitor's DOM cannot flash on Back.
+    const hide = () => { document.documentElement.style.visibility = "hidden"; };
+    const visible = () => { if (document.visibilityState === "visible") checkGeneration(); };
+    window.addEventListener("storage", changed);
+    window.addEventListener("pageshow", checkGeneration);
+    window.addEventListener("pagehide", hide);
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      active = false;
+      window.removeEventListener("storage", changed);
+      window.removeEventListener("pageshow", checkGeneration);
+      window.removeEventListener("pagehide", hide);
+      document.removeEventListener("visibilitychange", visible);
+    };
   }, []);
-
-  const removeLine = useCallback((key: string) => {
-    setLines((prev) => prev.filter((l) => l.key !== key));
-  }, []);
-
-  const clearCart = useCallback(() => setLines([]), []);
-
-  const toRequestItems = useCallback(
-    (): CartItemRequest[] =>
-      lines.map((l) => ({ menuId: l.menuId, quantity: l.qty, optionItemIds: l.optionIds })),
-    [lines],
-  );
-
-  const cartCount = lines.reduce((sum, l) => sum + l.qty, 0);
-  const cartTotal = lines.reduce((sum, l) => sum + l.unitPrice * l.qty, 0);
-
-  const value = useMemo<KioskValue>(
-    () => ({
-      lang,
-      setLang,
-      orderType,
-      setOrderType,
-      lines,
-      cartCount,
-      cartTotal,
-      addToCart,
-      changeQty,
-      removeLine,
-      clearCart,
-      toRequestItems,
-    }),
-    [lang, orderType, lines, cartCount, cartTotal, addToCart, changeQty, removeLine, clearCart, toRequestItems],
-  );
-
-  return <KioskContext.Provider value={value}>{children}</KioskContext.Provider>;
+  useEffect(() => {
+    if (generation !== null && generation === (localStorage.getItem(turnoverKey) ?? "initial")) {
+      sessionStorage.setItem(visitKey, JSON.stringify(visit));
+    }
+  }, [visit, generation]);
+  const newVisit = async (lang: Lang = "ko") => {
+    await orderApi.endSession();
+    documentGeneration.current = startVisit();
+    setGeneration(documentGeneration.current);
+    setVisit({ ...empty, lang });
+  };
+  const login = async (credentials: LoginRequest) => {
+    const pending = loadAttempt();
+    if (pending && (!visit.member || pending.memberId !== visit.member.id)) {
+      throw new ApiError(409, "PAYMENT_PENDING", "진행 중인 결제 결과를 먼저 확인해 주세요.");
+    }
+    const { id, name, username } = await authApi.login(credentials);
+    if (visit.member && id !== visit.member.id) {
+      await orderApi.endSession();
+      throw new ApiError(401, "SESSION_CHANGED", "같은 회원 계정으로 로그인해 주세요.");
+    }
+    setVisit(v => ({ ...v, member: { id, name, username } }));
+  };
+  const clearCart = useCallback(() => setVisit(v => v.lines.length ? { ...v, lines: [] } : v), []);
+  const addToCart = (item: Omit<CartLine, "key" | "qty">) => {
+    const key = [item.menuId, ...item.optionIds.toSorted()].join("|");
+    setVisit(v => ({
+      ...v,
+      lines: v.lines.some(line => line.key === key)
+        ? v.lines.map(line => line.key === key ? { ...line, qty: Math.min(99, line.qty + 1) } : line)
+        : [...v.lines, { ...item, key, qty: 1 }],
+    }));
+  };
+  const changeQty = (key: string, delta: number) => setVisit(v => ({
+    ...v, lines: v.lines.map(line => line.key === key ? { ...line, qty: Math.min(99, line.qty + delta) } : line).filter(line => line.qty > 0),
+  }));
+  const removeLine = (key: string) => setVisit(v => ({ ...v, lines: v.lines.filter(line => line.key !== key) }));
+  return <KioskContext.Provider value={{ ...visit, ready, newVisit, login, clearCart, addToCart, changeQty, removeLine,
+    setOrderType: orderType => setVisit(v => ({ ...v, orderType })),
+    cartTotal: visit.lines.reduce((sum, line) => sum + line.unitPrice * line.qty, 0) }}>
+    {ready && <Fragment key={generation}>{children}</Fragment>}
+  </KioskContext.Provider>;
 }
 
-export function useKiosk(): KioskValue {
-  const ctx = useContext(KioskContext);
-  if (!ctx) throw new Error("useKiosk는 KioskProvider 안에서만 쓸 수 있습니다.");
-  return ctx;
+export function useKiosk() {
+  const kiosk = useContext(KioskContext);
+  if (!kiosk) throw new Error("Missing KioskProvider");
+  return kiosk;
 }

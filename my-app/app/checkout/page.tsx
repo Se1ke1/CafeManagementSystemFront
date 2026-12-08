@@ -1,122 +1,128 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { orderApi } from "@/lib/api";
-import type { PaymentMethod } from "@/lib/menu";
-import { useKiosk } from "@/lib/store";
+import { useEffect, useRef, useState } from "react";
+import { OrderPrices } from "@/components/OrderPrices";
+import { MemberLogin } from "@/components/MemberLogin";
+import { EndVisitButton } from "@/components/EndVisitButton";
+import type { CreateOrder, PaymentSelection, PriceQuote } from "@/dto/kiosk";
+import { ApiError, orderApi } from "@/lib/api";
+import { type CartLine, useKiosk } from "@/lib/store";
+import { useT } from "@/lib/useT";
+import { type Attempt, loadAttempt, saveAttempt } from "@/lib/visit";
 
-const METHODS: { id: PaymentMethod; label: string }[] = [
-  { id: "CARD", label: "카드" },
-  { id: "CASH", label: "현금" },
-  { id: "MOBILE", label: "간편결제" },
+const payments: PaymentSelection[] = [
+  { method: "DEBIT_CARD" }, { method: "CREDIT_CARD" }, { method: "MOBILE_PAY", provider: "KAKAO_PAY" }, { method: "MOBILE_PAY", provider: "TOSS_PAY" },
 ];
 
-// 주문 확인(CUS-13), 결제 수단(CUS-14), 결제 실행(CUS-15), 주문 취소(CUS-18)
 export default function CheckoutPage() {
-  const router = useRouter();
-  const { lines, cartTotal, orderType, toRequestItems, clearCart } = useKiosk();
-  const [method, setMethod] = useState<PaymentMethod | null>(null);
-  const [paying, setPaying] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { ready } = useKiosk();
+  return ready ? <Checkout /> : null;
+}
 
-  // 담은 메뉴가 없으면 메뉴 화면으로
+function Checkout() {
+  const router = useRouter();
+  const { lines, lang, orderType, clearCart, member } = useKiosk();
+  const memberId = member?.id ?? null;
+  const t = useT();
+  const ko = lang === "ko";
+  const [payment, setPayment] = useState(0);
+  const [mock, setMock] = useState<NonNullable<CreateOrder["mockResult"]>>("APPROVED");
+  const [attempt, setAttempt] = useState<Attempt | null>(loadAttempt);
+  const [revision, setRevision] = useState(0);
+  const [result, setResult] = useState<{ lines: CartLine[]; revision: number; memberId: string | null; quote?: PriceQuote; error?: string } | null>(null);
+  const [sessionChanged, setSessionChanged] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
+  const amount = result?.lines === lines && result.revision === revision && result.memberId === memberId ? result : undefined;
+  const quote = amount?.quote;
+  const expiredText = ko ? "견적이 만료됐어요. 금액을 다시 확인해 주세요." : "The quote expired. Check the prices again.";
+
   useEffect(() => {
-    if (lines.length === 0 && !paying) router.replace("/menu");
-  }, [lines.length, paying, router]);
+    if (attempt || !orderType || !lines.length || sessionChanged) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const items = lines.map(line => ({ menuId: line.menuId, quantity: line.qty, optionItemIds: line.optionIds }));
+    orderApi.quote(items, memberId, controller.signal).then(quote => {
+      if (controller.signal.aborted) return;
+      setResult({ lines, revision, memberId, quote });
+      timer = setTimeout(() => setResult({ lines, revision, memberId, error: expiredText }), Math.max(0, Date.parse(quote.expiresAt) - Date.now()));
+    }).catch((e: Error) => {
+      if (controller.signal.aborted) return;
+      if (e instanceof ApiError && e.status === 401) setSessionChanged(true);
+      else setResult({ lines, revision, memberId, error: e.message });
+    });
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [lines, orderType, revision, attempt, expiredText, memberId, sessionChanged]);
 
   async function pay() {
-    if (!method || !orderType) return;
-    setPaying(true);
-    setError(null);
+    if (sending.current || sessionChanged) return;
+    let pending = attempt;
+    if (!pending) {
+      if (!quote || !orderType) return;
+      if (Date.parse(quote.expiresAt) <= Date.now()) { setResult({ lines, revision, memberId, error: expiredText }); return; }
+      const body: CreateOrder = { quoteId: quote.quoteId, orderType, payment: payments[payment], notification: { channel: "ORDER_NUMBER" }, mockResult: mock };
+      pending = { key: crypto.randomUUID(), body, amount: quote.totalSellAmount, memberId };
+      saveAttempt(pending);
+      setAttempt(pending);
+    }
+    sending.current = true;
+    setBusy(true);
+    setNotice("");
     try {
-      // 금액은 서버가 다시 계산합니다. 화면의 합계는 참고용입니다.
-      const order = await orderApi.create({
-        orderType,
-        items: toRequestItems(),
-        paymentMethod: method,
-      });
+      if ((pending.memberId ?? null) !== memberId) throw new ApiError(401, "SESSION_CHANGED", t.loginAgain);
+      const id = pending.orderId ?? (await orderApi.create(pending.body, pending.key, memberId)).id;
+      if (!id) throw new Error("Missing order ID");
+      saveAttempt({ ...pending, orderId: id });
       clearCart();
-      router.push(`/order/${order.orderNo}`);
+      router.replace("/order/" + encodeURIComponent(id));
     } catch (e) {
-      setError(e instanceof Error && e.message ? e.message : "주문에 실패했습니다.");
-      setPaying(false);
+      if (e instanceof ApiError && e.status === 401) {
+        setSessionChanged(true);
+      } else if (e instanceof ApiError && e.code !== "INVALID_RESPONSE" && e.status >= 400 && e.status < 500
+        && ![401, 403, 408, 429].includes(e.status)) {
+        saveAttempt(null);
+        setAttempt(null);
+        setNotice(e.message);
+        setRevision(n => n + 1);
+      } else {
+        setNotice(ko ? "결제 결과를 확인할 수 없어요. 같은 주문을 다시 확인해 주세요." : "The payment result is unknown. Check the same order again.");
+      }
+      sending.current = false;
+      setBusy(false);
     }
   }
-
-  function cancel() {
-    clearCart();
-    router.push("/menu");
-  }
-
-  return (
-    <div className="mx-auto grid min-h-screen max-w-5xl grid-cols-2 gap-8 p-8">
-      <section className="flex flex-col gap-4 rounded-2xl bg-white p-6 shadow">
-        <h1 className="text-2xl font-bold">주문 내용 확인</h1>
-        <p className="text-neutral-600">
-          주문 방식: {orderType === "TAKE_OUT" ? "포장" : orderType === "DINE_IN" ? "매장" : "선택 안 함"}
-        </p>
-
-        <ul className="flex flex-1 flex-col gap-3 overflow-y-auto border-t pt-4">
-          {lines.map((line) => (
-            <li key={line.key} className="flex justify-between gap-4">
-              <div>
-                <p className="font-semibold">
-                  {line.name} × {line.qty}
-                </p>
-                {line.optionText && <p className="text-sm text-neutral-500">{line.optionText}</p>}
-              </div>
-              <span className="font-semibold">{(line.unitPrice * line.qty).toLocaleString("ko-KR")}원</span>
-            </li>
-          ))}
-        </ul>
-
-        <div className="flex items-center justify-between border-t pt-4">
-          <span className="text-neutral-500">합계</span>
-          <span className="text-2xl font-bold">{cartTotal.toLocaleString("ko-KR")}원</span>
-        </div>
-      </section>
-
-      <section className="flex flex-col gap-6">
-        <h2 className="text-2xl font-bold">결제 수단 선택</h2>
-
-        <div className="grid grid-cols-3 gap-3">
-          {METHODS.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              aria-pressed={method === m.id}
-              onClick={() => setMethod(m.id)}
-              className={`rounded-2xl border px-4 py-6 text-lg font-semibold ${
-                method === m.id ? "bg-black text-white" : "bg-white"
-              }`}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
-
-        {error && <p className="text-sm text-red-600">{error}</p>}
-
-        <div className="mt-auto flex flex-col gap-3">
-          <button
-            type="button"
-            onClick={pay}
-            disabled={!method || !orderType || paying}
-            className="rounded-xl bg-black py-4 text-lg font-semibold text-white disabled:opacity-40"
-          >
-            {paying ? "결제하는 중..." : "결제하기"}
-          </button>
-          <button
-            type="button"
-            onClick={cancel}
-            disabled={paying}
-            className="rounded-xl border py-3 font-semibold text-red-600 disabled:opacity-40"
-          >
-            주문 취소
-          </button>
-        </div>
-      </section>
-    </div>
-  );
+  const labels = ko ? ["체크카드", "신용카드", "카카오페이", "토스페이"] : ["Debit card", "Credit card", "Kakao Pay", "Toss Pay"];
+  return <main className="mx-auto grid min-h-screen max-w-5xl content-center gap-8 p-6 sm:grid-cols-2">
+    <section className="flex flex-col gap-4 rounded-2xl bg-cream p-6">
+      <h1 className="font-display text-3xl">{t.orderConfirm}</h1>
+      {member && <p>{t.memberOrder} · {member.name}</p>}
+      {attempt ? <p>{t.total} · {t.formatWon(attempt.amount)}</p>
+        : quote ? <OrderPrices prices={quote} /> : !sessionChanged && <p role="status">{amount?.error || (lines.length ? t.loading : t.cartEmpty)}</p>}
+      {sessionChanged && <>
+        <p role="alert">{member ? t.loginAgain : t.restartGuest}</p>
+        {member && <MemberLogin onSuccess={() => { setSessionChanged(false); setRevision(n => n + 1); }} />}
+        <EndVisitButton />
+      </>}
+      {amount?.error && !attempt && <button onClick={() => setRevision(n => n + 1)} className="underline">{ko ? "견적 다시 확인" : "Refresh quote"}</button>}
+      {!attempt && <Link href="/menu" className="text-latte underline">{t.back}</Link>}
+    </section>
+    <section className="flex flex-col gap-6 rounded-2xl bg-cream p-6">
+      <h2 className="text-2xl font-bold">{t.payTitle}</h2>
+      {!attempt && <><div className="grid grid-cols-2 gap-3">{labels.map((label, i) =>
+        <button key={label} aria-pressed={payment === i} onClick={() => setPayment(i)} className={payment === i ? "rounded-xl bg-forest p-4 text-cream" : "rounded-xl border p-4"}>{label}</button>)}</div>
+        <label>{ko ? "모의 결제 결과" : "Simulated result"}
+          <select className="ml-3 rounded-lg border p-2" value={mock} onChange={e => setMock(e.target.value === "APPROVED" ? "APPROVED" : "DECLINED")}>
+            <option value="APPROVED">{ko ? "승인" : "Approved"}</option><option value="DECLINED">{ko ? "거절" : "Declined"}</option>
+          </select>
+        </label></>}
+      {notice && <p role="alert" className="text-clay">{notice}</p>}
+      <button type="button" disabled={busy || sessionChanged || (!attempt && (!quote || !orderType))} onClick={pay}
+        className="rounded-xl bg-forest py-5 text-lg font-bold text-cream disabled:opacity-40">
+        {busy ? t.paying : attempt ? (ko ? "결제 결과 확인" : "Check payment result") : (ko ? "모의 결제" : "Mock payment")}
+      </button>
+    </section>
+  </main>;
 }

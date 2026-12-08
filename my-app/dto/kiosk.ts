@@ -1,0 +1,20 @@
+import type { components } from "./generated";
+
+type Schema = components["schemas"];
+export type LoginRequest = Schema["LoginRequest"];
+export type CurrentAccount = Schema["CurrentAccount"];
+export type Customer = Schema["Account"] & {role: "USER"};
+export type Category = Schema["Category"];
+export type MenuSummary = Schema["MenuSummary"];
+export type MenuDetail = Schema["MenuDetail"];
+export type OptionGroup = Schema["OptionGroup"];
+export type CartItemInput = Schema["CartItemInput"];
+export type PricedLine = Schema["PricedLine"];
+export type PriceQuote = Schema["PriceQuote"];
+export type CreateOrder = Schema["CreateOrder"];
+export type OrderDetail = Schema["OrderDetail"];
+export type OrderReceipt = Schema["OrderReceipt"];
+export type OrderState = Schema["OrderState"];
+export type OrderType = Schema["OrderType"];
+export type OrderStatus = Schema["OrderStatus"];
+export type PaymentSelection = Schema["PaymentSelection"];
