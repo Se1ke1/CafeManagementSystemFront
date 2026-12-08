@@ -19,7 +19,6 @@ const ko = {
   quoteFailed: "현재 가격을 확인할 수 없어요. 장바구니를 확인하고 다시 시도해 주세요.",
   quoteExpired: "견적이 만료됐어요. 현재 가격을 다시 확인해 주세요.",
   validUntil: "견적 유효 시간",
-  paymentPending: "현재는 주문 금액 확인까지 이용할 수 있어요.",
   guestCheckout: "웹에서 주문하려면 고객 계정으로 로그인해 주세요.",
   login: "로그인",
 };
@@ -43,7 +42,6 @@ const en: Record<CartTextKey, string> = {
   quoteFailed: "Could not confirm current prices. Check your cart and try again.",
   quoteExpired: "This quote has expired. Check current prices again.",
   validUntil: "Quote valid until",
-  paymentPending: "Only price review is available right now.",
   guestCheckout: "Sign in with a customer account to order on the web.",
   login: "Sign in",
 };

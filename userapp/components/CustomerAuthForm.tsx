@@ -6,14 +6,14 @@ import { useState, type FormEvent } from "react";
 import { ApiError, authApi } from "@/lib/api";
 import { useCustomerSession } from "@/lib/customer-session";
 import { useKiosk } from "@/lib/store";
+import { customerReturnPath } from "@/lib/order-display";
 
 export function CustomerAuthForm({ registration = false }: { registration?: boolean }) {
   const { lang } = useKiosk();
   const ko = lang === "ko";
   const router = useRouter();
   const params = useSearchParams();
-  const destination = params.get("next");
-  const next = destination === "/checkout" || destination === "/menu" ? destination : "/order-type";
+  const next = customerReturnPath(params.get("next"));
   const query = "?next=" + encodeURIComponent(next);
   const { login } = useCustomerSession();
   const [busy, setBusy] = useState(false);

@@ -4,7 +4,7 @@ export const MAX_LINE_QUANTITY = 99;
 export const emptyCart: CartView = { version: 0, items: [], totalBaseAmount: 0, totalSellAmount: 0 };
 export type AvailableLine = Extract<CartLine, { availability: "AVAILABLE" }>;
 
-export function selectionKey({ menuId, optionItemIds }: CartItemInput) {
+export function selectionKey({ menuId, optionItemIds }: Pick<CartItemInput, "menuId" | "optionItemIds">) {
   return `${menuId}:${[...optionItemIds].sort().join(",")}`;
 }
 

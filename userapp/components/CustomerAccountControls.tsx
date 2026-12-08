@@ -5,13 +5,14 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { useCustomerSession } from "@/lib/customer-session";
 import { useKiosk } from "@/lib/store";
+import { customerReturnPath } from "@/lib/order-display";
 
 export function CustomerAccountControls() {
   const { account, loading, error, logout, refresh } = useCustomerSession();
   const { lang, status } = useKiosk();
   const ko = lang === "ko";
   const pathname = usePathname();
-  const next = pathname === "/checkout" || pathname === "/menu" ? pathname : "/order-type";
+  const next = customerReturnPath(pathname);
   const query = "?next=" + encodeURIComponent(next);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState("");

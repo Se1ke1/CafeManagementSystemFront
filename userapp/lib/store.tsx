@@ -33,6 +33,7 @@ interface KioskValue extends Preferences, CartState {
   removeLine: (key: string) => Promise<boolean>;
   clear: () => Promise<boolean>;
   reloadCart: (notice?: CartTextKey) => void;
+  refreshAfterOrder: () => void;
 }
 
 const KioskContext = createContext<KioskValue | null>(null);
@@ -71,7 +72,7 @@ function AccountCart({ children, memberId, guest, unknown, preferences }: {
     setState(next);
   }, []);
 
-  const readCart = useCallback(async (notice: CartTextKey | null = null) => {
+  const readCart = useCallback(async (notice: CartTextKey | null = null, reportChanges = true) => {
     if (!memberId) return;
     if (current.current.status === "saving") {
       reloadAfterSave.current = true;
@@ -84,7 +85,7 @@ function AccountCart({ children, memberId, guest, unknown, preferences }: {
     try {
       const cart = await cartApi.get(memberId);
       if (sequence.current === request) {
-        const changed = previous && previous.version !== cart.version;
+        const changed = reportChanges && previous && previous.version !== cart.version;
         publish({ cart, status: "ready", notice: notice ?? (changed ? "conflict" : null) });
       }
     } catch (error) {
@@ -156,6 +157,12 @@ function AccountCart({ children, memberId, guest, unknown, preferences }: {
   const value: KioskValue = {
     ...preferences, ...state, memberId, guest,
     reloadCart: readCart,
+    refreshAfterOrder: () => {
+      void readCart(null, false);
+      try {
+        localStorage.setItem(cartChangeKey, memberId + ":" + crypto.randomUUID());
+      } catch { /* Other tabs also reload the cart on focus. */ }
+    },
     saveLine: (line, previousKey) => change(items => putLine(items, line, previousKey)),
     changeQty: (key, delta) => change(items => items.flatMap(item => {
       if (selectionKey(item.selection) !== key) return [item];

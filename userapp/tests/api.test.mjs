@@ -166,19 +166,54 @@ test("uses the CSRF header and session for order writes through the proxy", asyn
   assert.deepEqual(calls, ["/api/csrf", "/api/orders/42/cancel"]);
 });
 
-test("keeps the existing checkout payload and order number until the order API migrates", async (t) => {
-  const payload = { orderType: "TAKE_OUT", items: [{ menuId: latte.id, quantity: 1, optionItemIds: [oat.id] }], paymentMethod: "MOBILE" };
-  const order = {
-    id: 10, orderNo: "A017", orderType: "TAKE_OUT", status: "RECEIVED",
-    totalAmount: 4000, paymentMethod: "MOBILE", createdAt: "2026-12-04T05:11:00Z",
-    items: [{ menuName: "Latte", quantity: 1, unitPrice: 4000, lineAmount: 4000, optionSummary: "Oat" }],
-  };
+const instant = "2026-12-04T05:11:00Z";
+const payment = { method: "MOBILE_PAY", provider: "KAKAO_PAY" };
+const snapshot = {
+  menuId: latte.id, menuName: "Latte", quantity: 2, basePrice: 5000, sellPrice: 4500,
+  unitBaseAmount: 5500, unitSellAmount: 4800, lineBaseAmount: 11000, lineSellAmount: 9600,
+  selectedOptions: [{ groupId: milk.id, groupName: "Milk", optionItemId: oat.id,
+    optionItemName: "Oat", basePrice: 500, sellPrice: 300 }],
+};
+const purchased = {
+  id: latte.id, orderNo: "A017", status: "RECEIVED", orderType: "TAKE_OUT", version: 1,
+  createdAt: instant, updatedAt: instant, items: [snapshot], totalBaseAmount: 11000, totalSellAmount: 9600,
+  payment: { id: oat.id, status: "PAID", selection: payment, amount: 9600, paidAt: instant, refundedAt: null },
+  notificationChannel: "ORDER_NUMBER",
+};
+const receipt = { receiptId: espressoId, issuedAt: instant, order: purchased };
+const member = { id: coffeeId, role: "USER", name: "회원", username: "user" };
+
+test("places the quoted order with the same body and idempotency key on retry", async (t) => {
+  const payload = { quoteId: oat.id, orderType: "TAKE_OUT", payment, notification: { channel: "ORDER_NUMBER" } };
+  let writes = 0;
   t.mock.method(globalThis, "fetch", async (path, init) => {
+    assert.equal(init.credentials, "same-origin");
     if (path === "/api/csrf") return success({ headerName: "X-CSRF-TOKEN", token: "sample" });
-    assert.equal(path, "/api/orders");
+    if (path === "/api/me") return success(member);
+    assert.equal(path, "/api/users/orders");
     assert.equal(init.method, "POST");
+    assert.equal(init.headers.get("Idempotency-Key"), milk.id);
+    assert.equal(init.headers.get("X-CSRF-TOKEN"), "sample");
     assert.deepEqual(JSON.parse(init.body), payload);
-    return success(order);
+    if (++writes === 1) throw new TypeError("Connection closed");
+    return success(purchased);
   });
-  assert.deepEqual(await orderApi.create(payload), order);
+  await assert.rejects(orderApi.create(payload, milk.id, member.id), TypeError);
+  assert.deepEqual(await orderApi.create(payload, milk.id, member.id), purchased);
+});
+
+test("reads a receipt by order UUID through the member session and rejects inconsistent payments or IDs", async (t) => {
+  let body = receipt;
+  const responses = t.mock.method(globalThis, "fetch", async path => {
+    if (path === "/api/me") return success(member);
+    assert.equal(path, "/api/users/orders/" + purchased.id + "/receipt");
+    return success(body);
+  });
+  assert.deepEqual(await orderApi.receipt(purchased.id, member.id), receipt);
+  body = { ...receipt, order: { ...purchased, id: oat.id } };
+  await assert.rejects(orderApi.receipt(purchased.id, member.id), { code: "INVALID_RESPONSE" });
+  body = { ...receipt, order: { ...purchased, payment: { ...purchased.payment, amount: 1 } } };
+  await assert.rejects(orderApi.receipt(purchased.id, member.id), { code: "INVALID_RESPONSE" });
+  responses.mock.mockImplementation(async path => path === "/api/me" ? success({ role: "GUEST" }) : success(receipt));
+  await assert.rejects(orderApi.receipt(purchased.id, member.id), { code: "SESSION_CHANGED" });
 });

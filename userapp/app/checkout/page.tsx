@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { CartStatus } from "@/components/CartStatus";
-import { CatalogPrice } from "@/components/CatalogPrice";
+import { OrderPrices } from "@/components/OrderPrices";
+import { CheckoutPayment } from "@/components/CheckoutPayment";
 import { CustomerAccountControls } from "@/components/CustomerAccountControls";
 import type { CartView, PriceQuote } from "@/dto/cart";
 import { ApiError, cartApi } from "@/lib/api";
-import { selectionKey } from "@/lib/cart";
+import { loadAttempt } from "@/lib/checkout-attempt";
 import { cartText, type CartTextKey } from "@/lib/cart-text";
 import { useKiosk, useT } from "@/lib/store";
 
@@ -23,6 +24,7 @@ export default function CheckoutPage() {
   const { lang, cart, status, memberId, guest, reloadCart } = useKiosk();
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<QuoteResult | null>(null);
+  const [pending, setPending] = useState(() => memberId ? loadAttempt(memberId) : null);
   const refreshedVersion = useRef<number | null>(null);
   const canQuote = status === "ready" && !!cart?.items.length && cart.totalSellAmount !== null;
 
@@ -70,46 +72,25 @@ export default function CheckoutPage() {
       </header>
       <CartStatus />
       <section className="space-y-6 p-6 sm:p-10" aria-live="polite">
-        {status === "ready" && cart?.items.length === 0 && <p>{t("emptyCart")}</p>}
-        {cart?.totalSellAmount === null && <p className="text-clay">{cartText(lang, "fixCart")}</p>}
-        {canQuote && !current && <p>{t("loading")}</p>}
-        {current?.error && (
+        {!pending && status === "ready" && cart?.items.length === 0 && <p>{t("emptyCart")}</p>}
+        {!pending && cart?.totalSellAmount === null && <p className="text-clay">{cartText(lang, "fixCart")}</p>}
+        {!pending && canQuote && !current && <p>{t("loading")}</p>}
+        {!pending && current?.error && (
           <div className="space-y-3 text-clay">
             <p>{cartText(lang, current.error)}</p>
             <button onClick={retry} className="underline">{t("retry")}</button>
           </div>
         )}
-        {quote && (
+        {!pending && quote && (
           <>
-            <ul className="space-y-4">
-              {quote.items.map(item => (
-                <li key={selectionKey({ ...item, optionItemIds: item.selectedOptions.map(o => o.optionItemId) })}
-                  className="flex flex-wrap items-start justify-between gap-4 rounded-3xl bg-paper p-6">
-                  <div>
-                    <p className="text-2xl font-bold">{item.menuName} × {item.quantity}</p>
-                    {item.selectedOptions.map(option => (
-                      <p key={option.optionItemId} className="mt-1 text-latte">
-                        {option.groupName} · {option.optionItemName}{" "}
-                        <CatalogPrice lang={lang} basePrice={option.basePrice} sellPrice={option.sellPrice} adjustment />
-                      </p>
-                    ))}
-                  </div>
-                  <span className="text-2xl font-bold"><CatalogPrice lang={lang} basePrice={item.lineBaseAmount} sellPrice={item.lineSellAmount} /></span>
-                </li>
-              ))}
-            </ul>
-            <div className="flex items-baseline justify-between gap-3 border-t border-line pt-5">
-              <span className="text-xl">{t("total")}</span>
-              <strong className="font-serif text-4xl">
-                <CatalogPrice lang={lang} basePrice={quote.totalBaseAmount} sellPrice={quote.totalSellAmount} />
-              </strong>
-            </div>
+            <OrderPrices lang={lang} prices={quote} />
             <p className="text-latte">{cartText(lang, "validUntil")} · <time dateTime={quote.expiresAt}>
               {new Date(quote.expiresAt).toLocaleTimeString(lang === "ko" ? "ko-KR" : "en-US")}
             </time></p>
-            {memberId && <p>{cartText(lang, "paymentPending")}</p>}
           </>
         )}
+        {memberId && <CheckoutPayment memberId={memberId} quote={quote} refreshQuote={retry}
+          pending={pending} setPending={setPending} />}
         {guest && <p>{cartText(lang, "guestCheckout")}{" "}
           <Link className="font-bold text-clay underline" href="/login?next=/checkout">{cartText(lang, "login")}</Link>
         </p>}
