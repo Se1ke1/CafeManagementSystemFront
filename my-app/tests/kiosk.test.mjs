@@ -1,11 +1,48 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { authApi, menuApi, orderApi } from "../lib/api.ts";
+import { addCartLine, remainingQuantity } from "../lib/cart.ts";
 import { clearVisit, loadAttempt, restoreVisit, saveAttempt, startVisit, turnoverKey, visitKey } from "../lib/visit.ts";
+import { pickupNotification, pickupPhonePattern } from "../../shared/pickup-notification.ts";
 
 const success = data => Response.json({ success: true, data, error: null });
 const member = { role: "USER", id: "6e6206c6-1dc2-42bc-b7e7-6c27ef0409ff", username: "cafe", name: "회원" };
 const guest = { role: "GUEST" };
+
+test("sends only the selected pickup channel and requires an international number for simulated messages", () => {
+  const number = "+821012345678";
+  assert.deepEqual(pickupNotification("ORDER_NUMBER", number), { channel: "ORDER_NUMBER" });
+  for (const channel of ["SMS", "KAKAO_ALIMTALK"]) {
+    assert.deepEqual(pickupNotification(channel, number), { channel, phoneNumber: number });
+  }
+  // An HTML input pattern matches the whole value, like the Spring validator.
+  const valid = new RegExp("^(?:" + pickupPhonePattern + ")$");
+  assert.ok(valid.test(number));
+  for (const invalid of ["", "01012345678", "+012345678", "+82 10 1234 5678", "+1234567890123456"]) {
+    assert.equal(valid.test(invalid), false);
+  }
+});
+
+test("adds the selected quantity and merges an existing line only when all option IDs match", () => {
+  const saved = { key: "latte|hot|milk", menuId: "latte", name: "라테", optionIds: ["hot", "milk"], optionText: "뜨겁게, 귀리", qty: 2 };
+  const selection = { menuId: "latte", name: "라테", optionIds: ["milk", "hot"], optionText: "귀리, 뜨겁게", qty: 3 };
+  const merged = addCartLine([saved], selection);
+  assert.deepEqual(merged, [{ ...saved, qty: 5 }]);
+  const noMilk = { ...selection, optionIds: ["hot"], optionText: "뜨겁게" };
+  assert.deepEqual(addCartLine(merged, noMilk), [...merged, { ...noMilk, key: "latte|hot" }]);
+  assert.equal(saved.qty, 2);
+});
+
+test("limits each menu and option combination to 99, including repeated additions", () => {
+  const item = { menuId: "latte", name: "라테", optionIds: ["hot"], optionText: "뜨겁게", qty: 97 };
+  const lines = addCartLine([], item);
+  assert.equal(remainingQuantity(lines, "latte", ["hot"]), 2);
+  assert.equal(remainingQuantity(lines, "latte", ["ice"]), 99);
+  const full = addCartLine(lines, { ...item, qty: 8 });
+  assert.equal(full[0].qty, 99);
+  assert.equal(remainingQuantity(full, "latte", ["hot"]), 0);
+  assert.equal(addCartLine(full, item), full);
+});
 
 test("signs in with Spring credentials and verifies the terminal's new member session", async t => {
   const paths = [];
@@ -123,7 +160,8 @@ test("uses Spring's public UUID catalog and the active session for guest pricing
 test("reuses the payment request after a lost response; checkout, receipt, cancellation and turnover use same-origin sessions", async t => {
   mockStorage(t, "sessionStorage");
 
-  const body = { quoteId:"quote", orderType:"DINE_IN", payment:{method:"DEBIT_CARD"}, notification:{channel:"ORDER_NUMBER"}, mockResult:"APPROVED" };
+  const body = { quoteId:"quote", orderType:"DINE_IN", payment:{method:"DEBIT_CARD"},
+    notification:pickupNotification("KAKAO_ALIMTALK", "+821012345678"), mockResult:"APPROVED" };
   const attempt = { key:"repeat-key", amount:10600, body };
   let submissions = 0;
   const paths = [];

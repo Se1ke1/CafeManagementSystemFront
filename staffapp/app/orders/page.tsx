@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { ApiError, staffApi, watchKitchenOrders } from "@/lib/api";
 import type { KitchenTicket, OrderChanged, OrderStatus } from "@/dto/kitchen";
 import { applyKitchenState, STATUS_LABEL } from "@/lib/order-board";
@@ -19,7 +20,8 @@ const LATE_MINUTES = 10; // 이 시간이 지나면 티켓을 붉게 표시
 
 export default function OrderBoardPage() {
   const router = useRouter();
-  const [isStaff, setIsStaff] = useState(false);
+  const [role, setRole] = useState<"ADMIN" | "EMPLOYEE" | null>(null);
+  const isStaff = role !== null;
   const [orders, setOrders] = useState<KitchenTicket[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -30,6 +32,13 @@ export default function OrderBoardPage() {
   const reloadBoard = useRef<(() => void) | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const error = loadError ?? actionError;
+  const leaveBoard = useCallback(() => {
+    action.current?.abort();
+    setRole(null);
+    setOrders(null);
+    setSelectedId(null);
+    router.replace("/login");
+  }, [router]);
   const refreshDetail = useEffectEvent((id?: string) => {
     if (selectedId && (!id || selectedId === id)) setDetailRevision(n => n + 1);
   });
@@ -46,10 +55,10 @@ export default function OrderBoardPage() {
         const { role } = await staffApi.me(signal);
         if (signal.aborted) return;
         if (role !== "EMPLOYEE" && role !== "ADMIN") {
-          router.replace("/login");
+          leaveBoard();
           return;
         }
-        setIsStaff(true);
+        setRole(role);
       } catch (e) {
         if (!signal.aborted) setLoadError(e instanceof ApiError ? e.message : "로그인 상태를 확인할 수 없어요.");
       }
@@ -61,7 +70,7 @@ export default function OrderBoardPage() {
       action.current?.abort();
       clearInterval(clock);
     };
-  }, [router]);
+  }, [leaveBoard]);
 
   useEffect(() => {
     if (!isStaff) return;
@@ -82,11 +91,11 @@ export default function OrderBoardPage() {
         setLoadError(null);
       } catch (e) {
         if (signal.aborted) return;
-        if (e instanceof ApiError && e.status === 401) {
-          router.replace("/login");
+        if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+          leaveBoard();
           return;
         }
-        if (e instanceof ApiError && (e.status === 403 || e.status === 404)) {
+        if (e instanceof ApiError && e.status === 404) {
           setOrders(null);
           setSelectedId(null);
           setLoadError("현재 서버에서 직원 주문 목록을 이용할 수 없어요.");
@@ -125,7 +134,7 @@ export default function OrderBoardPage() {
       window.removeEventListener("focus", refreshWhenVisible);
       document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
-  }, [isStaff, router]);
+  }, [isStaff, leaveBoard]);
 
   const update: UpdateOrder = async (order, status) => {
     if (action.current) return;
@@ -143,8 +152,8 @@ export default function OrderBoardPage() {
       setOrders((tickets) => tickets && applyKitchenState(tickets, state));
     } catch (e) {
       if (controller.signal.aborted) return;
-      if (e instanceof ApiError && e.status === 401) {
-        router.replace("/login");
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+        leaveBoard();
         return;
       }
       if (e instanceof ApiError && e.status === 409) {
@@ -165,7 +174,7 @@ export default function OrderBoardPage() {
   async function logout() {
     try {
       await staffApi.logout();
-      router.replace("/login");
+      leaveBoard();
     } catch (e) {
       setActionError(e instanceof ApiError ? e.message : "로그아웃하지 못했어요. 서버 연결을 확인해 주세요.");
     }
@@ -188,6 +197,8 @@ export default function OrderBoardPage() {
           <h1 className="text-3xl font-bold">주방 보드</h1>
           {activeCount !== undefined && <p className="text-[#9FB0A6]">진행 중 주문 {activeCount}건</p>}
         </div>
+        <nav className="flex items-center gap-4">
+        {role === "ADMIN" && <Link className="rounded-xl border border-[#4A5A52] px-5 py-3" href="/menus">메뉴 관리</Link>}
         <button
           type="button"
           onClick={logout}
@@ -195,6 +206,7 @@ export default function OrderBoardPage() {
         >
           로그아웃
         </button>
+        </nav>
       </header>
 
       {orders === null && !error && <p role="status">주문 목록을 불러오고 있어요.</p>}
@@ -268,7 +280,7 @@ export default function OrderBoardPage() {
         })}
       </div>
       {selectedId && <OrderDetailDialog key={selectedId} id={selectedId} revision={detailRevision} update={update}
-        busyId={busyId} onClose={() => setSelectedId(null)} actionError={actionError} />}
+        busyId={busyId} onClose={() => setSelectedId(null)} onAccessLost={leaveBoard} actionError={actionError} />}
     </main>
   );
 }

@@ -11,6 +11,7 @@ import { useT } from "@/lib/useT";
 import { loadAttempt, saveAttempt } from "@/lib/visit";
 import { OrderPrices } from "./OrderPrices";
 import { useEndVisit } from "./EndVisitButton";
+import { pickupChannelLabel, readyOrderNumber } from "../../shared/pickup-notification";
 
 const statusKeys: Record<OrderStatus, TextKey> = {
   RECEIVED: "statusReceived", PREPARING: "statusPreparing", READY: "statusReady",
@@ -123,8 +124,10 @@ function OrderView({ id, receipt }: { id: string; receipt: boolean }) {
       {data && <>
         <p>{t.orderNumber} <strong className="ml-2 font-display text-4xl">{data.order.orderNo}</strong></p>
         <p role="status" className="font-bold text-2xl">{t[statusKeys[data.order.status]]}</p>
-        {data.order.status === "READY" && <p>{t.readyNotice}</p>}
+        {data.order.status === "READY" && data.order.notificationChannel === "ORDER_NUMBER" &&
+          <p role="status">{readyOrderNumber(lang, data.order.orderNo)}</p>}
         <p>{data.order.orderType === "DINE_IN" ? t.dineIn : t.takeOut}</p>
+        <p>{ko ? "수령 알림" : "Pickup notification"} · {pickupChannelLabel(lang, data.order.notificationChannel)}</p>
         <OrderPrices prices={data.order} />
         {data.receipt && <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 border-t border-sand pt-4">
           <dt>{ko ? "영수증 번호" : "Receipt ID"}</dt><dd className="break-all">{data.receipt.receiptId}</dd>

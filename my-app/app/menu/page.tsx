@@ -7,8 +7,12 @@ import type { Category, MenuSummary } from "@/dto/kiosk";
 import { useKiosk } from "@/lib/store";
 import { useT } from "@/lib/useT";
 import { CartSummary } from "@/components/CartSummary";
+import { CatalogImage } from "@/components/CatalogImage";
 import { ItemModal } from "@/components/ItemModal";
 import { EndVisitButton } from "@/components/EndVisitButton";
+import { Price } from "@/components/OrderPrices";
+import { watchCatalogChanges } from "../../../shared/catalog-events";
+import { categoryPaths } from "../../../shared/category-paths";
 
 // 카드 위에 올리는 색 블록 (순서대로 돌아가며 사용)
 const SWATCHES = ["bg-wheat", "bg-sage", "bg-butter", "bg-sand"];
@@ -26,6 +30,8 @@ export default function MenuPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [categoryError, setCategoryError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [revision, setRevision] = useState(0);
+  useEffect(() => watchCatalogChanges(() => setRevision(value => value + 1)), []);
 
   // 주문 방식을 아직 고르지 않았으면 첫 화면으로
   useEffect(() => {
@@ -34,11 +40,16 @@ export default function MenuPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    menuApi.categories(controller.signal).then(setCategories).catch(error => {
+    menuApi.categories(controller.signal).then(items => {
+      if (controller.signal.aborted) return;
+      setCategories(items);
+      setCategoryId(current => current !== null && !items.some(category => category.id === current) ? null : current);
+      setCategoryError(null);
+    }).catch(error => {
       if (!controller.signal.aborted) setCategoryError(error.message);
     });
     return () => controller.abort();
-  }, []);
+  }, [revision]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -50,7 +61,7 @@ export default function MenuPage() {
       setError(null);
     }).catch(error => { if (!signal.aborted) setError(error.message); });
     return () => controller.abort();
-  }, [categoryId]);
+  }, [categoryId, revision]);
 
   return (
     <main className="mx-auto grid min-h-screen max-w-6xl grid-cols-[minmax(0,1fr)_320px] gap-6 p-6">
@@ -65,12 +76,12 @@ export default function MenuPage() {
 
         <nav className="flex gap-2 overflow-x-auto pb-1">
           <CategoryChip label={t.all} active={categoryId === null} onClick={() => setCategoryId(null)} />
-          {categories.map((c) => (
+          {Array.from(categoryPaths(categories), ([id, label]) => (
             <CategoryChip
-              key={c.id}
-              label={c.categoryName}
-              active={categoryId === c.id}
-              onClick={() => setCategoryId(c.id)}
+              key={id}
+              label={label}
+              active={categoryId === id}
+              onClick={() => setCategoryId(id)}
             />
           ))}
         </nav>
@@ -88,10 +99,10 @@ export default function MenuPage() {
         <MenuGrid items={menus} onPick={setSelectedId} />
       </section>
 
-      <CartSummary />
+      <CartSummary revision={revision} />
 
       {selectedId !== null && (
-        <ItemModal key={selectedId} menuId={selectedId} onClose={() => setSelectedId(null)} />
+        <ItemModal key={selectedId} menuId={selectedId} revision={revision} onClose={() => setSelectedId(null)} />
       )}
     </main>
   );
@@ -133,10 +144,13 @@ function MenuGrid({ items, onPick }: { items: MenuSummary[]; onPick: (id: string
           onClick={() => onPick(m.id)}
           className="flex flex-col gap-3 rounded-[20px] bg-cream p-4 text-left disabled:opacity-60"
         >
-          <div className={`h-16 rounded-[14px] ${SWATCHES[i % SWATCHES.length]}`} />
+          <div className={`h-24 overflow-hidden rounded-[14px] ${SWATCHES[i % SWATCHES.length]}`}>
+            <CatalogImage url={m.imageUrl} className="h-full w-full object-cover" />
+          </div>
           <div>
             <p className="text-lg font-medium">{m.name}</p>
-            <p className="text-latte">{m.status !== "ON_SALE" ? t.soldOut : t.formatWon(m.sellPrice)}</p>
+            <p className="text-latte">{m.status !== "ON_SALE" && <span className="mr-2">{t.soldOut}</span>}
+              <Price base={m.basePrice} sell={m.sellPrice} /></p>
           </div>
         </button>
       ))}

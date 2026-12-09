@@ -12,8 +12,8 @@ import type { MenuDetail, OptionGroup } from "@/dto/catalog";
 import type { CartLine, OptionPriceSnapshot } from "@/dto/cart";
 import type { Id } from "@/dto/common";
 
-export function OptionSheet({ menuId, existing, onClose }: {
-  menuId: Id; existing?: CartLine; onClose: () => void;
+export function OptionSheet({ menuId, revision, existing, onClose }: {
+  menuId: Id; revision: number; existing?: CartLine; onClose: () => void;
 }) {
   const t = useT();
   const { lang, saveLine, status, notice } = useKiosk();
@@ -26,12 +26,15 @@ export function OptionSheet({ menuId, existing, onClose }: {
   useEffect(() => {
     let active = true;
     menuApi.detail(menuId).then((menu) => {
-      if (active) setDetail(menu);
+      if (active) { setDetail(menu); setError(null); }
     }, (cause: unknown) => {
-      if (active) setError(cause instanceof ApiError && cause.status === 404 ? "unavailable" : "loadFailed");
+      if (active) {
+        setDetail(null);
+        setError(cause instanceof ApiError && cause.status === 404 ? "unavailable" : "loadFailed");
+      }
     });
     return () => { active = false; };
-  }, [menuId, attempt]);
+  }, [menuId, attempt, revision]);
 
   const chosenItems = useMemo<OptionPriceSnapshot[]>(() => {
     if (!detail) return [];

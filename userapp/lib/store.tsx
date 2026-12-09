@@ -5,7 +5,8 @@ import {
 } from "react";
 import type { CartLine, CartView } from "@/dto/cart";
 import type { OrderType } from "@/dto/order";
-import { ApiError, cartApi } from "./api";
+import { ApiError, cartApi, menuApi } from "./api";
+import { cartMenuDetails, catalogCartLine } from "../../shared/catalog-selection";
 import { emptyCart, MAX_LINE_QUANTITY, priceCart, putLine, selectionKey, withQuantity, type AvailableLine } from "./cart";
 import type { CartTextKey } from "./cart-text";
 import { useCustomerSession } from "./customer-session";
@@ -33,6 +34,7 @@ interface KioskValue extends Preferences, CartState {
   removeLine: (key: string) => Promise<boolean>;
   clear: () => Promise<boolean>;
   reloadCart: (notice?: CartTextKey) => void;
+  refreshCatalogCart: () => void;
   refreshAfterOrder: () => void;
 }
 
@@ -72,7 +74,7 @@ function AccountCart({ children, memberId, guest, unknown, preferences }: {
     setState(next);
   }, []);
 
-  const readCart = useCallback(async (notice: CartTextKey | null = null, reportChanges = true) => {
+  const readCart = useCallback(async (notice: CartTextKey | null = null, reportChanges = true, background = false) => {
     if (!memberId) return;
     if (current.current.status === "saving") {
       reloadAfterSave.current = true;
@@ -81,7 +83,7 @@ function AccountCart({ children, memberId, guest, unknown, preferences }: {
     reloadAfterSave.current = false;
     const request = ++sequence.current;
     const previous = current.current.cart;
-    publish({ cart: null, status: "loading", notice });
+    if (!background) publish({ cart: null, status: "loading", notice });
     try {
       const cart = await cartApi.get(memberId);
       if (sequence.current === request) {
@@ -105,7 +107,7 @@ function AccountCart({ children, memberId, guest, unknown, preferences }: {
     function externalChange(event: StorageEvent) {
       if (event.key === cartChangeKey && event.newValue?.startsWith(memberId + ":")) void readCart();
     }
-    function focus() { void readCart(); }
+    function focus() { void readCart(null, true, true); }
     window.addEventListener("storage", externalChange);
     window.addEventListener("focus", focus);
     return () => {
@@ -157,6 +159,18 @@ function AccountCart({ children, memberId, guest, unknown, preferences }: {
   const value: KioskValue = {
     ...preferences, ...state, memberId, guest,
     reloadCart: readCart,
+    refreshCatalogCart: () => {
+      const cart = current.current.cart;
+      if (!cart?.items.length) return;
+      if (memberId) { void readCart(null, true, true); return; }
+      const request = ++sequence.current;
+      void cartMenuDetails(cart.items.map(item => item.selection.menuId), menuApi.detail).then(menus => {
+        if (request !== sequence.current || current.current.cart !== cart) return;
+        const lines = cart.items.map(line => catalogCartLine(menus.get(line.selection.menuId) ?? null,
+          line.selection, line.availability === "AVAILABLE" ? line.pricing.menuName : line.lastSelectionLabel));
+        publish({ cart: priceCart(lines, cart.version), status: "ready", notice: null });
+      }).catch(() => { /* The preview remains editable. The server validates every quote. */ });
+    },
     refreshAfterOrder: () => {
       void readCart(null, false);
       try {

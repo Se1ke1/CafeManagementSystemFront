@@ -2,7 +2,7 @@ import type { PriceQuote } from "@/dto/kiosk";
 import { useKiosk } from "@/lib/store";
 import { useT } from "@/lib/useT";
 
-function Price({ base, sell, adjustment = false }: { base: number; sell: number; adjustment?: boolean }) {
+export function Price({ base, sell, adjustment = false }: { base: number; sell: number; adjustment?: boolean }) {
   const t = useT();
   const { lang } = useKiosk();
   const format = (amount: number) => (adjustment && amount > 0 ? "+" : "") + t.formatWon(amount);

@@ -12,6 +12,7 @@ import { useCustomerSession } from "@/lib/customer-session";
 import { formatPrice } from "@/lib/i18n";
 import { paymentName } from "@/lib/order-display";
 import { useKiosk, useT } from "@/lib/store";
+import { pickupChannelLabel, readyOrderNumber } from "../../../../shared/pickup-notification";
 
 export default function ReceiptPage() {
   const t = useT();
@@ -129,8 +130,6 @@ function Receipt({ orderId }: { orderId: string }) {
   const order = result?.order;
   const payment = order?.payment;
   const selection = payment?.selection;
-  const channels = ko ? { ORDER_NUMBER: "호출번호", SMS: "문자", KAKAO_ALIMTALK: "카카오 알림톡" }
-    : { ORDER_NUMBER: "Order number", SMS: "SMS", KAKAO_ALIMTALK: "Kakao message" };
   return <main className="mx-auto flex min-h-dvh max-w-4xl flex-col">
     <header className="flex flex-wrap items-center justify-between gap-4 border-b border-line px-6 py-5">
       <Link href="/menu" className="text-xl text-latte">← {t("menu")}</Link>
@@ -144,8 +143,10 @@ function Receipt({ orderId }: { orderId: string }) {
       {!failure && result && order && payment && selection ? <>
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div><p className="text-latte">{t("orderNumber")}</p><p className="font-serif text-5xl">{order.orderNo}</p></div>
-          <span>{t(order.orderType === "DINE_IN" ? "badgeDineIn" : "badgeTakeOut")} · {channels[order.notificationChannel]}</span>
+          <span>{t(order.orderType === "DINE_IN" ? "badgeDineIn" : "badgeTakeOut")} · {pickupChannelLabel(lang, order.notificationChannel)}</span>
         </div>
+        {order.status === "READY" && order.notificationChannel === "ORDER_NUMBER" &&
+          <p role="status" className="font-semibold">{readyOrderNumber(lang, order.orderNo)}</p>}
         <div className="flex flex-wrap items-center justify-between gap-4 border-y border-line py-4">
           <p>{ko ? "주문 상태" : "Order status"} · <strong className="text-clay">{t(`step${order.status}`)}</strong></p>
           {order.status === "RECEIVED" && !confirming && (

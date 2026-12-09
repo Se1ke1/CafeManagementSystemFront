@@ -4,9 +4,9 @@ import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { ApiError, staffApi } from "@/lib/api";
 
-// 직원 로그인 화면. 성공하면 주방 보드(/orders)로 이동합니다.
 export default function LoginPage() {
   const router = useRouter();
+  const [admin, setAdmin] = useState(false);
   const [loginId, setLoginId] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -17,8 +17,9 @@ export default function LoginPage() {
     setBusy(true);
     setError(null);
     try {
-      await staffApi.login({ id: loginId, password });
-      router.replace("/orders");
+      const login = admin ? staffApi.loginAdmin : staffApi.login;
+      await login({ id: loginId, password });
+      router.replace(admin ? "/menus" : "/orders");
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
         setError("아이디 또는 비밀번호를 확인해 주세요.");
@@ -34,9 +35,13 @@ export default function LoginPage() {
     <main className="grid min-h-screen place-items-center bg-[#17201C] p-6 text-[#F4EEE1]">
       <form onSubmit={submit} className="flex w-full max-w-md flex-col gap-5 rounded-[20px] bg-[#1F2B25] p-8">
         <div>
-          <h1 className="text-3xl font-bold">직원 로그인</h1>
-          <p className="mt-1 text-[#9FB0A6]">주방 보드를 열려면 로그인해 주세요.</p>
+          <h1 className="text-3xl font-bold">{admin ? "관리자 로그인" : "직원 로그인"}</h1>
         </div>
+        <fieldset disabled={busy} className="flex gap-5">
+          <legend className="sr-only">로그인 역할</legend>
+          <label><input type="radio" name="role" checked={!admin} onChange={() => { setAdmin(false); setError(null); }} /> 직원</label>
+          <label><input type="radio" name="role" checked={admin} onChange={() => { setAdmin(true); setError(null); }} /> 관리자</label>
+        </fieldset>
 
         <label className="flex flex-col gap-2 text-lg">
           아이디

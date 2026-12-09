@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import type { KitchenOrderDetail } from "@/dto/kitchen";
 import { ApiError, staffApi } from "@/lib/api";
 import { STATUS_LABEL } from "@/lib/order-board";
@@ -9,10 +8,9 @@ import { OrderActions, type UpdateOrder } from "./OrderActions";
 
 const money = (amount: number) => amount.toLocaleString("ko-KR") + "원";
 
-export function OrderDetailDialog({ id, revision, busyId, update, onClose, actionError }: {
-  id: string; revision: number; busyId: string | null; update: UpdateOrder; onClose: () => void; actionError: string | null;
+export function OrderDetailDialog({ id, revision, busyId, update, onClose, onAccessLost, actionError }: {
+  id: string; revision: number; busyId: string | null; update: UpdateOrder; onClose: () => void; onAccessLost: () => void; actionError: string | null;
 }) {
-  const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
   const [order, setOrder] = useState<KitchenOrderDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -28,15 +26,14 @@ export function OrderDetailDialog({ id, revision, busyId, update, onClose, actio
     }).catch((cause: unknown) => {
       if (signal.aborted) return;
       if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
-        setOrder(null);
-        router.replace("/login");
+        onAccessLost();
         return;
       }
       if (cause instanceof ApiError && cause.status === 404) setOrder(null);
       setError(cause instanceof ApiError ? cause.message : "주문 상세를 불러오지 못했어요.");
     });
     return () => controller.abort();
-  }, [id, revision, retry, router]);
+  }, [id, revision, retry, onAccessLost]);
 
   return <dialog ref={dialog} aria-labelledby="kitchen-detail-title" onCancel={onClose}
     className="fixed inset-0 m-auto max-h-[90dvh] w-[min(36rem,94vw)] rounded-[20px] bg-[#F4EEE1] p-6 text-[#1C2620] shadow-xl backdrop:bg-black/65 sm:p-8">

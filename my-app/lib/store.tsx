@@ -4,17 +4,10 @@ import { createContext, Fragment, useCallback, useContext, useEffect, useRef, us
 import type { Lang } from "./menu";
 import type { Customer, LoginRequest, OrderType } from "../dto/kiosk";
 import { ApiError, authApi, orderApi } from "./api";
+import { addCartLine, MAX_LINE_QUANTITY, type CartLine } from "./cart";
 import { clearVisit, loadAttempt, restoreVisit, startVisit, turnoverKey, visitKey } from "./visit";
 
-export interface CartLine {
-  key: string;
-  menuId: string;
-  name: string;
-  optionIds: string[];
-  optionText: string;
-  unitPrice: number;
-  qty: number;
-}
+export type { CartLine } from "./cart";
 type Member = Pick<Customer, "id" | "name" | "username">;
 type Visit = { lang: Lang; orderType: OrderType | null; lines: CartLine[]; member: Member | null };
 const empty: Visit = { lang: "ko", orderType: null, lines: [], member: null };
@@ -23,8 +16,7 @@ interface KioskValue extends Visit {
   newVisit: (lang?: Lang) => Promise<void>;
   login: (credentials: LoginRequest) => Promise<void>;
   setOrderType: (type: OrderType) => void;
-  cartTotal: number;
-  addToCart: (line: Omit<CartLine, "key" | "qty">) => void;
+  addToCart: (line: Omit<CartLine, "key">) => void;
   changeQty: (key: string, delta: number) => void;
   removeLine: (key: string) => void;
   clearCart: () => void;
@@ -102,22 +94,14 @@ export function KioskProvider({ children }: { children: React.ReactNode }) {
     setVisit(v => ({ ...v, member: { id, name, username } }));
   };
   const clearCart = useCallback(() => setVisit(v => v.lines.length ? { ...v, lines: [] } : v), []);
-  const addToCart = (item: Omit<CartLine, "key" | "qty">) => {
-    const key = [item.menuId, ...item.optionIds.toSorted()].join("|");
-    setVisit(v => ({
-      ...v,
-      lines: v.lines.some(line => line.key === key)
-        ? v.lines.map(line => line.key === key ? { ...line, qty: Math.min(99, line.qty + 1) } : line)
-        : [...v.lines, { ...item, key, qty: 1 }],
-    }));
-  };
+  const addToCart = (item: Omit<CartLine, "key">) =>
+    setVisit(v => ({ ...v, lines: addCartLine(v.lines, item) }));
   const changeQty = (key: string, delta: number) => setVisit(v => ({
-    ...v, lines: v.lines.map(line => line.key === key ? { ...line, qty: Math.min(99, line.qty + delta) } : line).filter(line => line.qty > 0),
+    ...v, lines: v.lines.map(line => line.key === key ? { ...line, qty: Math.min(MAX_LINE_QUANTITY, line.qty + delta) } : line).filter(line => line.qty > 0),
   }));
   const removeLine = (key: string) => setVisit(v => ({ ...v, lines: v.lines.filter(line => line.key !== key) }));
   return <KioskContext.Provider value={{ ...visit, ready, newVisit, login, clearCart, addToCart, changeQty, removeLine,
-    setOrderType: orderType => setVisit(v => ({ ...v, orderType })),
-    cartTotal: visit.lines.reduce((sum, line) => sum + line.unitPrice * line.qty, 0) }}>
+    setOrderType: orderType => setVisit(v => ({ ...v, orderType })) }}>
     {ready && <Fragment key={generation}>{children}</Fragment>}
   </KioskContext.Provider>;
 }

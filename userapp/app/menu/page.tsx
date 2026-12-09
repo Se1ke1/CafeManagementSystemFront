@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { menuApi } from "@/lib/api";
 import { formatPrice } from "@/lib/i18n";
@@ -15,49 +15,64 @@ import { MAX_LINE_QUANTITY, selectionKey } from "@/lib/cart";
 import type { CartLine } from "@/dto/cart";
 import type { Category } from "@/dto/catalog";
 import type { Id } from "@/dto/common";
+import { watchCatalogChanges } from "../../../shared/catalog-events";
+import { categoryPaths } from "../../../shared/category-paths";
 
 type Tab = "all" | "popular" | Category["id"];
 
-function useMenuList<T>(read: () => Promise<T[]>) {
-  const [result, setResult] = useState<{ read: typeof read; items: T[] | null } | null>(null);
+function useMenuList<T>(read: () => Promise<T[]>, revision: number, onLoaded?: (items: T[]) => void) {
+  const [result, setResult] = useState<{ read: typeof read; items: T[]; failed: boolean } | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
     read().then((data) => {
-      if (active) setResult({ read, items: data });
+      if (active) {
+        setResult({ read, items: data, failed: false });
+        onLoaded?.(data);
+      }
     }, () => {
-      if (active) setResult({ read, items: null });
+      if (active) setResult(previous => ({ read, items: previous?.read === read ? previous.items : [], failed: true }));
     });
     return () => { active = false; };
-  }, [read, attempt]);
+  }, [read, attempt, revision, onLoaded]);
 
   function retry() {
     setResult(null);
     setAttempt((value) => value + 1);
   }
   if (!result || result.read !== read) return { items: [], status: "loading", retry };
-  return { items: result.items ?? [], status: result.items ? "ready" : "failed", retry };
+  return { items: result.items, status: result.failed ? "failed" : "ready", retry };
 }
 
 export default function MenuPage() {
   const router = useRouter();
   const t = useT();
-  const { lang, setLang, orderType, cart, status, guest, changeQty, removeLine, clear } = useKiosk();
+  const { lang, setLang, orderType, cart, status, guest, changeQty, removeLine, clear, refreshCatalogCart } = useKiosk();
   const canEdit = status === "ready";
 
-  const categories = useMenuList(menuApi.categories);
+  const [revision, setRevision] = useState(0);
+  const invalidate = useEffectEvent(() => {
+    setRevision(value => value + 1);
+    refreshCatalogCart();
+  });
+  useEffect(() => watchCatalogChanges(() => invalidate()), []);
   const [tab, setTab] = useState<Tab>("all");
+  const keepAvailableTab = useCallback((items: Category[]) => {
+    setTab(current => current === "all" || current === "popular" || items.some(category => category.id === current)
+      ? current : "all");
+  }, []);
+  const categories = useMenuList(menuApi.categories, revision, keepAvailableTab);
   const [sheet, setSheet] = useState<{ menuId: Id; existing?: CartLine; version?: number } | null>(null);
   const readMenus = useCallback(() => {
     if (tab === "popular") return menuApi.popular();
     return menuApi.menus(tab === "all" ? undefined : tab);
   }, [tab]);
-  const list = useMenuList(readMenus);
+  const list = useMenuList(readMenus, revision);
   const tabs: { key: Tab; label: string }[] = [
     { key: "all", label: t("all") },
     { key: "popular", label: t("popular") },
-    ...categories.items.map((c) => ({ key: c.id, label: c.categoryName })),
+    ...Array.from(categoryPaths(categories.items), ([key, label]) => ({ key, label })),
   ];
 
   return (
@@ -235,7 +250,7 @@ export default function MenuPage() {
       </div>
 
       {sheet && sheet.version === cart?.version && (
-        <OptionSheet key={sheet.menuId} menuId={sheet.menuId} existing={sheet.existing} onClose={() => setSheet(null)} />
+        <OptionSheet key={sheet.menuId} menuId={sheet.menuId} revision={revision} existing={sheet.existing} onClose={() => setSheet(null)} />
       )}
     </main>
   );

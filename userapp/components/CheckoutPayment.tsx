@@ -10,6 +10,7 @@ import { formatPrice } from "@/lib/i18n";
 import { useCustomerSession } from "@/lib/customer-session";
 import { paymentChoices, paymentName, paymentSelection, type PaymentChoice } from "@/lib/order-display";
 import { useKiosk } from "@/lib/store";
+import { pickupChannelLabel, pickupChannels, pickupNotification, pickupPhonePattern } from "../../shared/pickup-notification";
 
 export function CheckoutPayment({ memberId, quote, refreshQuote, pending, setPending }: {
   memberId: string;
@@ -52,7 +53,7 @@ export function CheckoutPayment({ memberId, quote, refreshQuote, pending, setPen
       }
       attempt = { key: crypto.randomUUID(), amount: quote.totalSellAmount, body: {
         quoteId: quote.quoteId, orderType, payment: paymentSelection(method),
-        notification: channel === "ORDER_NUMBER" ? { channel } : { channel, phoneNumber: phone.trim() },
+        notification: pickupNotification(channel, phone),
         mockResult: mock,
       } };
       storeAttempt(memberId, attempt);
@@ -102,16 +103,19 @@ export function CheckoutPayment({ memberId, quote, refreshQuote, pending, setPen
             {paymentChoices.map(choice => <option key={choice} value={choice}>{paymentName(lang, choice)}</option>)}
           </select>
         </label>
-        <label>{ko ? "수령 알림" : "Pickup notification"}
-          <select className={field} value={channel} onChange={e => setChannel(e.target.value as NotificationChannel)}>
-            <option value="ORDER_NUMBER">{ko ? "호출번호" : "Order number"}</option>
-            <option value="SMS">{ko ? "문자" : "SMS"}</option>
-            <option value="KAKAO_ALIMTALK">{ko ? "카카오 알림톡" : "Kakao message"}</option>
+        <div>
+          <label htmlFor="pickup-channel">{ko ? "수령 알림" : "Pickup notification"}</label>
+          <select id="pickup-channel" className={field} value={channel} onChange={e => {
+            const next = e.target.value as NotificationChannel;
+            setChannel(next);
+            if (next === "ORDER_NUMBER") setPhone("");
+          }}>
+            {pickupChannels.map(value => <option key={value} value={value}>{pickupChannelLabel(lang, value)}</option>)}
           </select>
-        </label>
+        </div>
         {channel !== "ORDER_NUMBER" && <label>{ko ? "휴대전화 번호 (국가번호 포함)" : "Phone number with country code"}
           <input className={field} type="tel" autoComplete="tel" placeholder="+821012345678" required
-            pattern={"\\+[1-9][0-9]{7,14}"} value={phone} onChange={e => setPhone(e.target.value)} />
+            pattern={pickupPhonePattern} value={phone} onChange={e => setPhone(e.target.value)} />
         </label>}
         <label>{ko ? "모의 결제 결과" : "Simulated result"}
           <select className={field} value={mock} onChange={e => setMock(e.target.value as typeof mock)}>

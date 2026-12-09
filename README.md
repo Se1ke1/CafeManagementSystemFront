@@ -24,6 +24,8 @@
 
 현재 연결한 경로와 DTO 차이, Spring에 구현되지 않은 API는 [API 연동 현황](./docs/api-integration.md)에서 확인할 수 있습니다.
 
+메뉴·옵션 사진은 staffapp에서 관리자로 로그인해 등록합니다. 로컬과 공용 환경 모두 Spring이 S3에 업로드하고 세 앱이 응답으로 받은 CloudFront URL을 표시합니다. AWS 프로필·버킷 설정은 Spring 실행 환경에 둡니다. [관리자 이미지 등록·교체 방법](./docs/api-integration.md#관리자-메뉴옵션-이미지-2026-12-09)
+
 ## Spring 계약에서 DTO 갱신하기
 
 `userapp/dto/`, `staffapp/dto/`, `my-app/dto/`는 각 앱이 사용하는 API 타입을 업무별로 제공합니다. 각 앱의 `generated.ts`는 백엔드의 `docs/api-contract.openapi.yaml`에서 함께 생성합니다. 생성 파일을 저장소에 포함하므로 각 앱을 단독으로 빌드할 때는 백엔드 저장소나 생성 도구가 필요하지 않습니다.

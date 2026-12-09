@@ -143,7 +143,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 활성 직원·관리자 목록 */
+        /**
+         * 활성 직원·관리자 목록
+         * @description 활성 직원과 관리자를 계정 UUID 오름차순으로 반환한다.
+         */
         get: operations["listStaffAccounts"];
         put?: never;
         /** 직원 또는 관리자 등록 */
@@ -302,7 +305,10 @@ export interface paths {
         /** 숨김을 포함한 관리 목록 */
         get: operations["listAdminMenus"];
         put?: never;
-        /** 상품·옵션·선택지 등록 */
+        /**
+         * 상품·옵션·선택지 등록
+         * @description 유예 기간이 끝나 정리가 확정된 이미지나 다른 DB용 이미지를 새로 연결하면 409를 반환한다.
+         */
         post: operations["createMenu"];
         delete?: never;
         options?: never;
@@ -319,7 +325,10 @@ export interface paths {
         };
         /** 숨김을 포함한 관리 상세 */
         get: operations["getAdminMenu"];
-        /** 상품·옵션·선택지 전체 수정 */
+        /**
+         * 상품·옵션·선택지 전체 수정
+         * @description 정리 대상이 확정된 이미지의 재연결은 409 CATALOG_IMAGE_EXPIRED로 실패한다. 파일을 다시 올려 새 URL로 저장한다.
+         */
         put: operations["replaceMenu"];
         post?: never;
         /** 메뉴 판매 종료 및 목록에서 제거 */
@@ -372,7 +381,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 상품·옵션 공용 이미지 업로드 */
+        /**
+         * 상품·옵션 공용 이미지 업로드
+         * @description 관리자 세션으로 JPEG·PNG·WebP 파일 한 장을 올린다. Spring이 실제 형식과 해상도를 검사하고 S3에 새 키로 저장한 뒤 브라우저용 URL을 반환한다. 메뉴 등록·수정 시 해당 상품, 옵션 그룹 또는 선택지의 imageUrl에 이 값을 넣는다. 메뉴 저장 트랜잭션이 커밋되면 카탈로그 변경 이벤트를 발행한다.
+         */
         post: operations["uploadCatalogImage"];
         delete?: never;
         options?: never;
@@ -1035,7 +1047,7 @@ export interface components {
         ImageUpload: {
             /**
              * Format: binary
-             * @description JPEG, PNG, WebP 중 1개. 최대 5 MiB.
+             * @description JPEG, PNG, WebP 파일 한 장. 5 MiB 이하, 가로×세로 16,000,000픽셀 이하.
              */
             file: Blob;
         };
@@ -1821,7 +1833,7 @@ export interface components {
                 };
             };
         };
-        /** @description 성공. data의 스키마를 참조한다. */
+        /** @description S3에 파일이 저장됐다. data.imageUrl은 이 업로드에만 쓰이는 새 주소다. */
         ImageUploadResultSuccess: {
             headers: {
                 [name: string]: unknown;
@@ -2292,6 +2304,9 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: components["responses"]["AccountPageSuccess"];
+            400: components["responses"]["Failure"];
+            401: components["responses"]["Failure"];
+            403: components["responses"]["Failure"];
             default: components["responses"]["Failure"];
         };
     };
@@ -2553,6 +2568,7 @@ export interface operations {
             201: components["responses"]["MenuDetailSuccess"];
             400: components["responses"]["Failure"];
             404: components["responses"]["Failure"];
+            409: components["responses"]["Failure"];
             default: components["responses"]["Failure"];
         };
     };
@@ -2683,8 +2699,11 @@ export interface operations {
         responses: {
             201: components["responses"]["ImageUploadResultSuccess"];
             400: components["responses"]["Failure"];
+            401: components["responses"]["Failure"];
+            403: components["responses"]["Failure"];
             413: components["responses"]["Failure"];
             415: components["responses"]["Failure"];
+            503: components["responses"]["Failure"];
             default: components["responses"]["Failure"];
         };
     };

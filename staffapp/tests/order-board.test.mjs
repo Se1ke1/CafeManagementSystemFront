@@ -78,13 +78,15 @@ test("resyncs on stream open and reconnect, delivers named changes, and polls on
   assert.deepEqual(events, [event]);
   assert.equal(syncs, 1);
   source.readyState = 0;
+  source.onerror();
+  assert.equal(syncs, 2, "check board access as soon as the server closes the stream");
   poll();
   source.close();
   poll();
   assert.equal(streams.length, 2);
   const reconnect = streams[1];
   reconnect.onopen();
-  assert.equal(syncs, 4);
+  assert.equal(syncs, 5);
   stop();
   assert.equal(poll, undefined);
   assert.equal(reconnect.readyState, MockStream.CLOSED);
