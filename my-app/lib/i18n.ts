@@ -16,7 +16,7 @@ const ko = {
   restartGuest: "단말의 로그인 상태가 바뀌었어요. 처음으로 돌아가 새 주문을 시작해 주세요.",
   paymentPending: "진행 중인 결제 결과를 먼저 확인해 주세요.",
   logoutFail: "로그아웃할 수 없어요. 다시 시도해 주세요.",
-  menuTitle: "주문 선택",
+  menuTitle: "메뉴 선택",
   all: "전체",
   popular: "인기 메뉴",
   soldOut: "품절",
